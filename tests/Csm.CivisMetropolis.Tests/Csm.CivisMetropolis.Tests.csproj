@@ -27,8 +27,8 @@
 
   <ItemGroup>
     <Compile Include="..\..\src\Csm.CivisMetropolis.Mod\Adapters\CivisBinaryKeyedCodec.cs" Link="CivisBinaryKeyedCodec.cs" />
-    <Compile Include="..\..\src\Csm.CivisMetropolis.Mod\Data\ModernRosterCatalog.cs" Link="ModernRosterCatalog.cs" />
-    <Compile Include="..\..\src\Csm.CivisMetropolis.Mod\Data\CivisTacticalState.cs" Link="CivisTacticalState.cs" />
+    <Compile Include="..\..\src\Csm.CivisMetropolis.Mod\data\ModernRosterCatalog.cs" Link="ModernRosterCatalog.cs" />
+    <Compile Include="..\..\src\Csm.CivisMetropolis.Mod\data\CivisTacticalState.cs" Link="CivisTacticalState.cs" />
   </ItemGroup>
 
   <ItemGroup>
