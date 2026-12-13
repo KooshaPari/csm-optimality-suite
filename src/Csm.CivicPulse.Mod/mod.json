@@ -1,0 +1,11 @@
+{
+  "id": "7c31b5e94f2a48d69c0e6a1d5b8f2e43",
+  "title": "CSM: Civic Pulse",
+  "description": "InfoLoom-grade live city telemetry, Causal Chain Inspector, Statecraft political telemetry link, and loopback-only HTTP + JSON-RPC 2.0 MCP News Bridge.",
+  "author": "KooshaPari",
+  "version": "0.1.0",
+  "workshopId": "",
+  "visibility": "private",
+  "dependencies": [],
+  "visibilityChanged": false
+}

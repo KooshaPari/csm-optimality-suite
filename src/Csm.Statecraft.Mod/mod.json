@@ -1,0 +1,11 @@
+{
+  "id": "9a4e7c12d83f4b6ea12f8c503e9d4b71",
+  "title": "CSM: Statecraft",
+  "description": "Citystate II-grade Political Compass, 36 enactable policies, 25 government types, voter blocs, elections, Central Bank monetary levers, civic unrest, and painted spatial district ordinances.",
+  "author": "KooshaPari",
+  "version": "0.1.0",
+  "workshopId": "",
+  "visibility": "private",
+  "dependencies": [],
+  "visibilityChanged": false
+}

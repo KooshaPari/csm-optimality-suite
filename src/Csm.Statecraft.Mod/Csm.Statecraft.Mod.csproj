@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <RootNamespace>Csm.Statecraft.Mod</RootNamespace>
+    <AssemblyName>CsmStatecraftMod</AssemblyName>
+    <CsmGameDir Condition="'$(CsmGameDir)' == ''">C:\Program Files (x86)\Steam\steamapps\common\Citystate Metropolis</CsmGameDir>
+    <CsmManagedDir>$(CsmGameDir)\Citystate Metropolis_Data\Managed</CsmManagedDir>
+    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <MSBuildWarningsAsMessages>MSB3277</MSBuildWarningsAsMessages>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Csm.Optimality.Core\Csm.Optimality.Core.csproj" />
+    <ProjectReference Include="..\Csm.Optimality.Shared\Csm.Optimality.Shared.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="$(CsmManagedDir)\*.dll" Exclude="$(CsmManagedDir)\System*.dll;$(CsmManagedDir)\mscorlib.dll;$(CsmManagedDir)\netstandard.dll;$(CsmManagedDir)\Microsoft.*.dll">
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="mod.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <Target Name="CheckCsmGameDir" BeforeTargets="ResolveAssemblyReferences" Condition="!Exists('$(CsmManagedDir)\Assembly-CSharp.dll')">
+    <Error Text="Citystate Metropolis assemblies not found in $(CsmManagedDir). Pass -p:CsmGameDir=&quot;...\Citystate Metropolis&quot;." />
+  </Target>
+</Project>
