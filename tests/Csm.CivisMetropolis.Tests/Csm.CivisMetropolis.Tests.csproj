@@ -1,0 +1,41 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <LangVersion>9.0</LangVersion>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+    <WsiiCivisCoreDll Condition="'$(WsiiCivisCoreDll)' == ''">C:\Users\koosh\CodeProjects\wsii-netstandard21-wt\src\Wsii.Civis.Core\bin\Release\netstandard2.1\Wsii.Civis.Core.dll</WsiiCivisCoreDll>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2">
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <Reference Include="Wsii.Civis.Core">
+      <HintPath>$(WsiiCivisCoreDll)</HintPath>
+      <Private>true</Private>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\src\Csm.CivisMetropolis.Mod\Adapters\CivisBinaryKeyedCodec.cs" Link="CivisBinaryKeyedCodec.cs" />
+    <Compile Include="..\..\src\Csm.CivisMetropolis.Mod\data\ModernRosterCatalog.cs" Link="ModernRosterCatalog.cs" />
+    <Compile Include="..\..\src\Csm.CivisMetropolis.Mod\data\CivisTacticalState.cs" Link="CivisTacticalState.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="..\..\src\Csm.CivisMetropolis.Mod\data\packs\modern-default\roster.json" Link="data\packs\modern-default\roster.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <Target Name="CheckWsiiCivisCoreDll" BeforeTargets="ResolveAssemblyReferences" Condition="!Exists('$(WsiiCivisCoreDll)')">
+    <Error Text="Wsii.Civis.Core.dll not found at $(WsiiCivisCoreDll). Pass -p:WsiiCivisCoreDll=&quot;...\Wsii.Civis.Core.dll&quot;." />
+  </Target>
+</Project>
