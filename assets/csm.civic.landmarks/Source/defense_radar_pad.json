@@ -1,0 +1,26 @@
+{
+  "name": "defense_radar_pad",
+  "category": "prop",
+  "values": [
+    {
+      "key": "mesh",
+      "value": "Meshes/defense_radar_pad.fbx"
+    },
+    {
+      "key": "far",
+      "value": "Meshes/defense_radar_pad_far.fbx"
+    },
+    {
+      "key": "size",
+      "value": "6"
+    },
+    {
+      "key": "noShadows",
+      "value": "false"
+    },
+    {
+      "key": "placeable",
+      "value": "true"
+    }
+  ]
+}

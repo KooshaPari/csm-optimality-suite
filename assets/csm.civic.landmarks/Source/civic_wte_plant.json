@@ -1,0 +1,26 @@
+{
+  "name": "civic_wte_plant",
+  "category": "prop",
+  "values": [
+    {
+      "key": "mesh",
+      "value": "Meshes/civic_wte_plant.fbx"
+    },
+    {
+      "key": "far",
+      "value": "Meshes/civic_wte_plant_far.fbx"
+    },
+    {
+      "key": "size",
+      "value": "6"
+    },
+    {
+      "key": "noShadows",
+      "value": "false"
+    },
+    {
+      "key": "placeable",
+      "value": "true"
+    }
+  ]
+}

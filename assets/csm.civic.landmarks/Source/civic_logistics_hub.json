@@ -1,0 +1,26 @@
+{
+  "name": "civic_logistics_hub",
+  "category": "prop",
+  "values": [
+    {
+      "key": "mesh",
+      "value": "Meshes/civic_logistics_hub.fbx"
+    },
+    {
+      "key": "far",
+      "value": "Meshes/civic_logistics_hub_far.fbx"
+    },
+    {
+      "key": "size",
+      "value": "6"
+    },
+    {
+      "key": "noShadows",
+      "value": "false"
+    },
+    {
+      "key": "placeable",
+      "value": "true"
+    }
+  ]
+}

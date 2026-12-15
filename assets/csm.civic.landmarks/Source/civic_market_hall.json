@@ -1,0 +1,26 @@
+{
+  "name": "civic_market_hall",
+  "category": "prop",
+  "values": [
+    {
+      "key": "mesh",
+      "value": "Meshes/civic_market_hall.fbx"
+    },
+    {
+      "key": "far",
+      "value": "Meshes/civic_market_hall_far.fbx"
+    },
+    {
+      "key": "size",
+      "value": "6"
+    },
+    {
+      "key": "noShadows",
+      "value": "false"
+    },
+    {
+      "key": "placeable",
+      "value": "true"
+    }
+  ]
+}
