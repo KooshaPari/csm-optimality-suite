@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
+using Csm.Optimality.Core.CivicPulse;
 using Csm.Optimality.Core.Statecraft;
-
 namespace Csm.Optimality.Shared
 {
     /// <summary>
@@ -15,7 +15,6 @@ namespace Csm.Optimality.Shared
         public IReadOnlyList<DistrictDefinition> Districts { get; }
         public CityMacroInput LastMacro { get; }
         public long UpdatedAtUnixMs { get; }
-
         public StatecraftBusSnapshot(
             StatecraftState stateCopy,
             ApprovalBreakdown approval,
@@ -32,18 +31,82 @@ namespace Csm.Optimality.Shared
             UpdatedAtUnixMs = updatedAtUnixMs;
         }
     }
-
+    public readonly struct LivingBlocksBusSnapshot
+    {
+        public int PowerEfficiencyBp { get; }
+        public int RecyclingBonusBp { get; }
+        public int MaintenanceSavingsBp { get; }
+        public int TaxYieldBonusBp { get; }
+        public int PrestigeBonusBp { get; }
+        public int DistributedSolarOffsetBp { get; }
+        public int AutonomousFreightBonusBp { get; }
+        public LivingBlocksBusSnapshot(
+            int powerEfficiencyBp,
+            int recyclingBonusBp,
+            int maintenanceSavingsBp,
+            int taxYieldBonusBp,
+            int prestigeBonusBp,
+            int distributedSolarOffsetBp,
+            int autonomousFreightBonusBp)
+        {
+            PowerEfficiencyBp = powerEfficiencyBp;
+            RecyclingBonusBp = recyclingBonusBp;
+            MaintenanceSavingsBp = maintenanceSavingsBp;
+            TaxYieldBonusBp = taxYieldBonusBp;
+            PrestigeBonusBp = prestigeBonusBp;
+            DistributedSolarOffsetBp = distributedSolarOffsetBp;
+            AutonomousFreightBonusBp = autonomousFreightBonusBp;
+        }
+    }
+    public readonly struct DynamicWorldBusSnapshot
+    {
+        public int SeasonalPowerLoadMultiplierBp { get; }
+        public int SeasonalWaterLoadMultiplierBp { get; }
+        public int WeatherRoadSpeedMultiplierBp { get; }
+        public int WeatherWearBp { get; }
+        public DynamicWorldBusSnapshot(
+            int seasonalPowerLoadMultiplierBp,
+            int seasonalWaterLoadMultiplierBp,
+            int weatherRoadSpeedMultiplierBp,
+            int weatherWearBp)
+        {
+            SeasonalPowerLoadMultiplierBp = seasonalPowerLoadMultiplierBp;
+            SeasonalWaterLoadMultiplierBp = seasonalWaterLoadMultiplierBp;
+            WeatherRoadSpeedMultiplierBp = weatherRoadSpeedMultiplierBp;
+            WeatherWearBp = weatherWearBp;
+        }
+        public static DynamicWorldBusSnapshot Neutral => new DynamicWorldBusSnapshot(10000, 10000, 10000, 2000);
+    }
+    public readonly struct RealEconomyBusSnapshot
+    {
+        public long ConstructionMaterialsStock { get; }
+        public long MonthlyNetFiscalDeltaMinor { get; }
+        public int CityAverageRoadConditionBp { get; }
+        public RealEconomyBusSnapshot(
+            long constructionMaterialsStock,
+            long monthlyNetFiscalDeltaMinor,
+            int cityAverageRoadConditionBp)
+        {
+            ConstructionMaterialsStock = constructionMaterialsStock;
+            MonthlyNetFiscalDeltaMinor = monthlyNetFiscalDeltaMinor;
+            CityAverageRoadConditionBp = cityAverageRoadConditionBp;
+        }
+        public static RealEconomyBusSnapshot Neutral => new RealEconomyBusSnapshot(500L, 0L, 10000);
+    }
     /// <summary>
-    /// Static thread-safe bridge allowing Csm.Statecraft.Mod to publish its latest state,
-    /// ApprovalBreakdown, StatecraftTickResult, and districts to Csm.CivicPulse.Mod.
-    /// Works gracefully when only one of the two mods is loaded.
+    /// Static thread-safe bridge allowing Optimality Suite mods to exchange immutable telemetry snapshots
+    /// and causal alerts while remaining 100% standalone when companion mods are absent.
     /// </summary>
     public static class CrossModBus
     {
         private static readonly object Gate = new object();
         private static bool _statecraftLoaded;
         private static StatecraftBusSnapshot? _latestStatecraft;
-
+        private static LivingBlocksBusSnapshot _latestLivingBlocks;
+        private static DynamicWorldBusSnapshot _latestDynamicWorld = DynamicWorldBusSnapshot.Neutral;
+        private static RealEconomyBusSnapshot _latestRealEconomy = RealEconomyBusSnapshot.Neutral;
+        private static readonly Dictionary<string, IReadOnlyList<CausalChain>> ExternalCausalAlerts =
+            new Dictionary<string, IReadOnlyList<CausalChain>>(StringComparer.Ordinal);
         public static bool IsStatecraftLoaded
         {
             get
@@ -54,7 +117,6 @@ namespace Csm.Optimality.Shared
                 }
             }
         }
-
         public static void RegisterStatecraftLoaded()
         {
             lock (Gate)
@@ -62,7 +124,6 @@ namespace Csm.Optimality.Shared
                 _statecraftLoaded = true;
             }
         }
-
         public static void PublishStatecraft(
             StatecraftState liveState,
             StatecraftTickResult? lastTickResult,
@@ -72,7 +133,6 @@ namespace Csm.Optimality.Shared
             {
                 return;
             }
-
             StatecraftState clone = CloneState(liveState);
             var snapshot = new StatecraftBusSnapshot(
                 clone,
@@ -81,14 +141,12 @@ namespace Csm.Optimality.Shared
                 Array.AsReadOnly(clone.Districts.ToArray()),
                 lastMacro,
                 DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
-
             lock (Gate)
             {
                 _statecraftLoaded = true;
                 _latestStatecraft = snapshot;
             }
         }
-
         public static void ClearCityStatecraft()
         {
             lock (Gate)
@@ -96,7 +154,6 @@ namespace Csm.Optimality.Shared
                 _latestStatecraft = null;
             }
         }
-
         public static StatecraftBusSnapshot? TryGetStatecraftSnapshot()
         {
             lock (Gate)
@@ -104,7 +161,114 @@ namespace Csm.Optimality.Shared
                 return _latestStatecraft;
             }
         }
-
+        public static void PublishLivingBlocks(LivingBlocksBusSnapshot snapshot)
+        {
+            lock (Gate)
+            {
+                _latestLivingBlocks = snapshot;
+            }
+        }
+        public static LivingBlocksBusSnapshot GetLivingBlocksSnapshot()
+        {
+            lock (Gate)
+            {
+                return _latestLivingBlocks;
+            }
+        }
+        public static void ClearCityLivingBlocks()
+        {
+            lock (Gate)
+            {
+                _latestLivingBlocks = default;
+            }
+        }
+        public static void PublishDynamicWorld(DynamicWorldBusSnapshot snapshot)
+        {
+            lock (Gate)
+            {
+                _latestDynamicWorld = snapshot;
+            }
+        }
+        public static DynamicWorldBusSnapshot GetDynamicWorldSnapshot()
+        {
+            lock (Gate)
+            {
+                return _latestDynamicWorld;
+            }
+        }
+        public static void ClearCityDynamicWorld()
+        {
+            lock (Gate)
+            {
+                _latestDynamicWorld = DynamicWorldBusSnapshot.Neutral;
+            }
+        }
+        public static void PublishRealEconomy(RealEconomyBusSnapshot snapshot)
+        {
+            lock (Gate)
+            {
+                _latestRealEconomy = snapshot;
+            }
+        }
+        public static RealEconomyBusSnapshot GetRealEconomySnapshot()
+        {
+            lock (Gate)
+            {
+                return _latestRealEconomy;
+            }
+        }
+        public static void ClearCityRealEconomy()
+        {
+            lock (Gate)
+            {
+                _latestRealEconomy = RealEconomyBusSnapshot.Neutral;
+                ExternalCausalAlerts.Remove("RealEconomy");
+            }
+        }
+        public static void PublishExternalCausalAlerts(string sourceKey, IReadOnlyList<CausalChain> alerts)
+        {
+            if (string.IsNullOrWhiteSpace(sourceKey))
+            {
+                return;
+            }
+            var copy = alerts != null && alerts.Count > 0
+                ? Array.AsReadOnly(new List<CausalChain>(alerts).ToArray())
+                : (IReadOnlyList<CausalChain>)Array.Empty<CausalChain>();
+            lock (Gate)
+            {
+                ExternalCausalAlerts[sourceKey] = copy;
+            }
+        }
+        public static void ClearExternalCausalAlerts(string sourceKey)
+        {
+            if (string.IsNullOrWhiteSpace(sourceKey))
+            {
+                return;
+            }
+            lock (Gate)
+            {
+                ExternalCausalAlerts.Remove(sourceKey);
+            }
+        }
+        public static IReadOnlyList<CausalChain> GetExternalCausalAlerts()
+        {
+            lock (Gate)
+            {
+                if (ExternalCausalAlerts.Count == 0)
+                {
+                    return Array.Empty<CausalChain>();
+                }
+                var merged = new List<CausalChain>();
+                foreach (IReadOnlyList<CausalChain> list in ExternalCausalAlerts.Values)
+                {
+                    for (int i = 0; i < list.Count; i++)
+                    {
+                        merged.Add(list[i]);
+                    }
+                }
+                return Array.AsReadOnly(merged.ToArray());
+            }
+        }
         private static StatecraftState CloneState(StatecraftState src)
         {
             var dst = new StatecraftState
@@ -126,18 +290,15 @@ namespace Csm.Optimality.Shared
                 UnrestScoreBp = src.UnrestScoreBp,
                 UnrestLevel = src.UnrestLevel
             };
-
             dst.CentralBank.PolicyRateBp = src.CentralBank.PolicyRateBp;
             dst.CentralBank.MonthlyMoneyPrintMinor = src.CentralBank.MonthlyMoneyPrintMinor;
             dst.CentralBank.CumulativePrintedMinor = src.CentralBank.CumulativePrintedMinor;
             dst.CentralBank.AnnualizedInflationBp = src.CentralBank.AnnualizedInflationBp;
             dst.CentralBank.CreditRating = src.CentralBank.CreditRating;
-
             foreach (KeyValuePair<string, int> kv in src.ActivePolicyStances)
             {
                 dst.ActivePolicyStances[kv.Key] = kv.Value;
             }
-
             for (int i = 0; i < src.Districts.Count; i++)
             {
                 DistrictDefinition d = src.Districts[i];
@@ -151,12 +312,10 @@ namespace Csm.Optimality.Shared
                 };
                 dst.Districts.Add(new DistrictDefinition(d.Id, d.Name, d.Polygon, ord));
             }
-
             for (int i = 0; i < src.RecentNews.Count; i++)
             {
                 dst.RecentNews.Add(src.RecentNews[i]);
             }
-
             return dst;
         }
     }

@@ -1,0 +1,11 @@
+{
+  "id": "4f8c2a61b9e34d728a51c3e0d6b94f12",
+  "title": "CSM: Living Blocks",
+  "description": "Manor-Lords-style parcel extensions (10 backyard/ground/rooftop upgrades), 5-category Neighborhood Maturity Tier 1-5 desirability engine, and University R&D (12 civic techs + 4 endgame megaprojects).",
+  "author": "KooshaPari",
+  "version": "0.1.0",
+  "workshopId": "",
+  "visibility": "private",
+  "dependencies": [],
+  "visibilityChanged": false
+}

@@ -81,7 +81,11 @@ namespace Csm.Optimality.Shared
             new KnownModSignature("CsmCore", "CSM Core", new[] { "CsmCore", "CSMCore" }),
             new KnownModSignature("CSMHook", "CSM Hook", new[] { "CSMHook", "CsmHook" }),
             new KnownModSignature(ModBuildInfo.StatecraftAssemblyName, ModBuildInfo.StatecraftTitle, new[] { ModBuildInfo.StatecraftAssemblyName }),
-            new KnownModSignature(ModBuildInfo.CivicPulseAssemblyName, ModBuildInfo.CivicPulseTitle, new[] { ModBuildInfo.CivicPulseAssemblyName })
+            new KnownModSignature(ModBuildInfo.CivicPulseAssemblyName, ModBuildInfo.CivicPulseTitle, new[] { ModBuildInfo.CivicPulseAssemblyName }),
+            new KnownModSignature(ModBuildInfo.LivingBlocksAssemblyName, ModBuildInfo.LivingBlocksTitle, new[] { ModBuildInfo.LivingBlocksAssemblyName }),
+            new KnownModSignature(ModBuildInfo.RealEconomyAssemblyName, ModBuildInfo.RealEconomyTitle, new[] { ModBuildInfo.RealEconomyAssemblyName }),
+            new KnownModSignature(ModBuildInfo.SignalControlAssemblyName, ModBuildInfo.SignalControlTitle, new[] { ModBuildInfo.SignalControlAssemblyName }),
+            new KnownModSignature(ModBuildInfo.DynamicWorldAssemblyName, ModBuildInfo.DynamicWorldTitle, new[] { ModBuildInfo.DynamicWorldAssemblyName })
         };
 
         public static PlaysetStatus Detect()

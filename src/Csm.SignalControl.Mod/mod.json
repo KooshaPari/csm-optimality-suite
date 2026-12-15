@@ -1,0 +1,11 @@
+{
+  "id": "3b7e5f29a1d44c86b0f3e291c8a56d38",
+  "title": "CSM: Signal & Street Control",
+  "description": "Burst-safe TM:PE-lite traffic engineering: junction control overrides, deterministic Green Wave corridor coordination, road speed limits, dynamic congestion toll gantries, scheduled Road Works zones, and SGModDraw world overlays.",
+  "author": "KooshaPari",
+  "version": "0.1.0",
+  "workshopId": "",
+  "visibility": "private",
+  "dependencies": [],
+  "visibilityChanged": false
+}

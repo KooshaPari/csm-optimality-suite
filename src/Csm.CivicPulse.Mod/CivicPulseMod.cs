@@ -352,7 +352,19 @@ namespace Csm.CivicPulse.Mod
                 ? LatestStatecraftLink.StateCopy
                 : _fallbackStatecraftState;
 
-            LatestCausalAlerts = CausalAnalyzer.Analyze(LatestTelemetry.Macro, effectiveState);
+            var baseAlerts = CausalAnalyzer.Analyze(LatestTelemetry.Macro, effectiveState);
+            var externalAlerts = CrossModBus.GetExternalCausalAlerts();
+            if (externalAlerts.Count > 0)
+            {
+                var combined = new List<CausalChain>(baseAlerts.Count + externalAlerts.Count);
+                for (int i = 0; i < baseAlerts.Count; i++) combined.Add(baseAlerts[i]);
+                for (int i = 0; i < externalAlerts.Count; i++) combined.Add(externalAlerts[i]);
+                LatestCausalAlerts = Array.AsReadOnly(combined.ToArray());
+            }
+            else
+            {
+                LatestCausalAlerts = baseAlerts;
+            }
             LatestSnapshot = new CityPulseSnapshot(
                 LatestTelemetry.Macro,
                 effectiveState,

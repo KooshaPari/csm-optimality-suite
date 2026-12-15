@@ -138,7 +138,79 @@ namespace Csm.Optimality.Shared
             }
         }
 
-        public static string FormatBpPercent(int bp)
+        public static bool IsCtrlShiftHotkeyDown(KeyCode key)
+        {
+            bool ctrl = Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl);
+            bool shift = Input.GetKey(KeyCode.LeftShift) || Input.GetKey(KeyCode.RightShift);
+            return ctrl && shift && Input.GetKeyDown(key);
+        }
+        public static float SampleTerrainY(float x, float z)
+        {
+            try
+            {
+                if (Raycaster._ != null)
+                {
+                    return Raycaster._.GetTerrainHeightAt(new Vector3(x, 0f, z));
+                }
+            }
+            catch
+            {
+                // Fallback to zero height if Raycaster is unavailable.
+            }
+            return 0f;
+        }
+        public static bool TryChargeTreasuryMinor(long amountMinor)
+        {
+            if (amountMinor <= 0L)
+            {
+                return true;
+            }
+            try
+            {
+                Budget? budget = Budget._;
+                if (budget == null)
+                {
+                    return false;
+                }
+                double dollars = amountMinor / 100.0;
+                if (!budget.CanAfford(dollars))
+                {
+                    return false;
+                }
+                budget.Charge(dollars);
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+        public static void CreditTreasuryMinor(long amountMinor)
+        {
+            if (amountMinor <= 0L)
+            {
+                return;
+            }
+            try
+            {
+                Budget? budget = Budget._;
+                if (budget == null)
+                {
+                    return;
+                }
+                double dollars = amountMinor / 100.0;
+                double before = budget.balance;
+                budget.Charge(-dollars);
+                if (Math.Abs(budget.balance - before) < 0.0001)
+                {
+                    budget.balance += dollars;
+                }
+            }
+            catch
+            {
+                // Ignore if Budget singleton is unavailable during scene transition.
+            }
+        }        public static string FormatBpPercent(int bp)
         {
             return (bp / 100.0).ToString("0.00", CultureInfo.InvariantCulture) + "%";
         }

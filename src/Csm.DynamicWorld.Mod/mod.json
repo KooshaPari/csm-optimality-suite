@@ -1,0 +1,11 @@
+{
+  "id": "8e2d4c75f0a94b13a6c8d519e4b27f96",
+  "title": "CSM: Dynamic World",
+  "description": "24-hour rush-hour & freight schedule synced to Sun._.hour, deterministic 4-season weather with safe HDRP VolumetricClouds/Fog hooks, 4 annual civic festivals with News & Fireworks, and opt-in urban disasters (disabled by default) with SGModDraw alert markers.",
+  "author": "KooshaPari",
+  "version": "0.1.0",
+  "workshopId": "",
+  "visibility": "private",
+  "dependencies": [],
+  "visibilityChanged": false
+}
