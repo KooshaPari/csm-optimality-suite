@@ -8,7 +8,7 @@
     <AssemblyName>CsmCivisMetropolisMod</AssemblyName>
     <CsmGameDir Condition="'$(CsmGameDir)' == ''">C:\Program Files (x86)\Steam\steamapps\common\Citystate Metropolis</CsmGameDir>
     <CsmManagedDir>$(CsmGameDir)\Citystate Metropolis_Data\Managed</CsmManagedDir>
-    <WsiiCivisCoreDll Condition="'$(WsiiCivisCoreDll)' == ''">C:\Users\koosh\CodeProjects\wsii-netstandard21-wt\src\Wsii.Civis.Core\bin\Release\netstandard2.1\Wsii.Civis.Core.dll</WsiiCivisCoreDll>
+    <WsiiCivisCoreDll Condition="'$(WsiiCivisCoreDll)' == ''">C:\Users\koosh\CodeProjects\wsii-desk-verify-86d59fa\src\Wsii.Civis.Core\bin\Release\netstandard2.1\Wsii.Civis.Core.dll</WsiiCivisCoreDll>
     <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
     <GenerateDependencyFile>false</GenerateDependencyFile>
     <MSBuildWarningsAsMessages>MSB3277</MSBuildWarningsAsMessages>

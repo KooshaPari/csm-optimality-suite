@@ -6,7 +6,7 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
-    <WsiiCivisCoreDll Condition="'$(WsiiCivisCoreDll)' == ''">C:\Users\koosh\CodeProjects\wsii-netstandard21-wt\src\Wsii.Civis.Core\bin\Release\netstandard2.1\Wsii.Civis.Core.dll</WsiiCivisCoreDll>
+    <WsiiCivisCoreDll Condition="'$(WsiiCivisCoreDll)' == ''">C:\Users\koosh\CodeProjects\wsii-desk-verify-86d59fa\src\Wsii.Civis.Core\bin\Release\netstandard2.1\Wsii.Civis.Core.dll</WsiiCivisCoreDll>
   </PropertyGroup>
 
   <ItemGroup>
