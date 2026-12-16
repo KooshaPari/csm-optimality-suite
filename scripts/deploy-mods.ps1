@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-    Transactionally deploys all 12 CSM Optimality Suite mods (7 code mods + 5 clean-room asset packs totaling 34 props)
+    Transactionally deploys all 11 owned CSM Optimality Suite mods (6 code mods + 5 clean-room asset packs totaling 34 props)
     into Citystate Metropolis\Mods with pre-swap backup, forbidden-DLL hygiene enforcement, SHA-256 manifest
     (.deploy-manifest.json), and -Rollback support. Never modifies Mods\disabled.txt or any Workshop / third-party mods.
 #>
@@ -74,8 +74,8 @@ $codeMods = @(
     @{ Folder = "csm.livingblocks";    Project = "Csm.LivingBlocks.Mod";    EntryDll = "CsmLivingBlocksMod.dll";    ExtraLibs = @(); ExtraData = @() },
     @{ Folder = "csm.realeconomy";     Project = "Csm.RealEconomy.Mod";     EntryDll = "CsmRealEconomyMod.dll";     ExtraLibs = @(); ExtraData = @() },
     @{ Folder = "csm.signalcontrol";   Project = "Csm.SignalControl.Mod";   EntryDll = "CsmSignalControlMod.dll";   ExtraLibs = @(); ExtraData = @() },
-    @{ Folder = "csm.dynamicworld";    Project = "Csm.DynamicWorld.Mod";    EntryDll = "CsmDynamicWorldMod.dll";    ExtraLibs = @(); ExtraData = @() },
-    @{ Folder = "csm.civismetropolis"; Project = "Csm.CivisMetropolis.Mod"; EntryDll = "CsmCivisMetropolisMod.dll"; ExtraLibs = @("Wsii.Civis.Core.dll"); ExtraData = @("data\packs\modern-default\roster.json") }
+    @{ Folder = "csm.dynamicworld";    Project = "Csm.DynamicWorld.Mod";    EntryDll = "CsmDynamicWorldMod.dll";    ExtraLibs = @(); ExtraData = @() }
+    # NOTE: csm.civismetropolis is intentionally excluded; Mods\civis.metropolis is owned by its dedicated agent.
 )
 $assetPacks = @(
     "csm.civic.landmarks",
@@ -96,10 +96,9 @@ $allModFolders = @(
     "csm.pack.northamerica",
     "csm.pack.europe",
     "csm.pack.eastasia",
-    "csm.pack.defense",
-    "csm.civismetropolis"
+    "csm.pack.defense"
 )
-Write-Host "=== STAGING ALL $($allModFolders.Count) MODS (7 CODE + 5 ASSET PACKS) ==="
+Write-Host "=== STAGING ALL $($allModFolders.Count) OWNED MODS (6 CODE + 5 ASSET PACKS) ==="
 try {
     foreach ($spec in $codeMods) {
         $binDir = Join-Path $repoRoot ("src\" + $spec.Project + "\bin\Release\netstandard2.1")
@@ -112,6 +111,9 @@ try {
         if (!(Test-Path -LiteralPath $modJsonSrc -PathType Leaf)) { throw "Missing mod.json: $modJsonSrc" }
         Copy-Item -LiteralPath $entrySrc -Destination (Join-Path $stageDir $spec.EntryDll) -Force
         Copy-Item -LiteralPath $modJsonSrc -Destination (Join-Path $stageDir "mod.json") -Force
+        $previewSrc = Join-Path $repoRoot (Join-Path "src" (Join-Path $spec.Project "preview.png"))
+        if (!(Test-Path -LiteralPath $previewSrc -PathType Leaf)) { throw "Missing preview.png: $previewSrc" }
+        Copy-Item -LiteralPath $previewSrc -Destination (Join-Path $stageDir "preview.png") -Force
         $libs = @("Csm.Optimality.Core.dll", "Csm.Optimality.Shared.dll") + $spec.ExtraLibs
         foreach ($lib in $libs) {
             $libSrc = Join-Path $binDir $lib

@@ -48,7 +48,7 @@ namespace Csm.Statecraft.Mod
             Playset = PlaysetDetector.Detect();
             CrossModBus.RegisterStatecraftLoaded();
 
-            _toggleWindowKey = SGModAPI.RegisterKey(this, "statecraft_toggle", "Statecraft Window", KeyCode.F9);
+            _toggleWindowKey = SGModAPI.RegisterKey(this, "statecraft_toggle", "Statecraft Window", KeyCode.None);
 
             if (!_eventsSubscribed)
             {
@@ -89,7 +89,7 @@ namespace Csm.Statecraft.Mod
                 new Color(0.84f, 0.65f, 0.22f, 1f),
                 new Color(0.98f, 0.92f, 0.62f, 1f),
                 out _generatedIconTexture);
-            SGModAPI.AddToolButton(icon, "CSM: Statecraft (F9)", ToggleWindow);
+            SGModAPI.AddToolButton(icon, "CSM: Statecraft (Ctrl+Shift+1)", ToggleWindow);
         }
 
         public override void OnLoadData(string folder)
@@ -155,7 +155,7 @@ namespace Csm.Statecraft.Mod
         public override void OnSettingsUI(SGModSettingsUI ui)
         {
             ui.AddHeader($"{ModBuildInfo.StatecraftTitle} v{ModBuildInfo.Version}");
-            ui.AddText($"Soft-Stacking Mode (2A): {Playset.SummaryLine}");
+            ui.AddText($"Hotkey: Ctrl+Shift+1 (rebindable)  |  Soft-Stacking Mode (2A): {Playset.SummaryLine}");
             if (SafeHarmony != null)
             {
                 ui.AddText(SafeHarmony.GetSummaryLine());
@@ -445,7 +445,9 @@ namespace Csm.Statecraft.Mod
 
         internal void OnFrameUpdate()
         {
-            if (_toggleWindowKey != null && _toggleWindowKey.Down)
+            bool combo = ModUiHelpers.IsCtrlShiftHotkeyDown(KeyCode.Alpha1);
+            bool rebound = _toggleWindowKey != null && _toggleWindowKey.key != KeyCode.None && _toggleWindowKey.Down;
+            if (combo || rebound)
             {
                 ToggleWindow();
             }

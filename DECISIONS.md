@@ -26,3 +26,11 @@ This document records the foundational engineering decisions for the CSM Optimal
   - `SaveReadMode.LenientProduction`: Forward-compatible production mode that cleanly skips unknown keys and unrecognized length-prefixed wire tags while still rejecting truncated or SHA-256-corrupted payloads.
   - `SaveReadMode.StrictTagMismatch`: Test/audit mode that throws `SaveDecodeException` immediately on any type-tag mismatch, unrecognized wire tag, or unknown key.
 - **Rationale**: Ensures save games never silently corrupt across mod upgrades, guarantees byte-for-byte deterministic serialization hashes for identical logical states, and lets automated tests catch schema regressions immediately.
+
+## Decision 4A — Ownership Yield to Dedicated `civis.metropolis` Agent & Unified `Ctrl+Shift+1..6` Hotkeys
+
+- **Choice**: Yield exclusive ownership of on-map warfare / `Civis Metropolis` to the dedicated `civis.metropolis` agent (`Mods\civis.metropolis`, `id = c1075a2e8f4b4d91a36e2f8b90d14c5e`, hotkeys `F9` Overlay / `F10` CivisTool). Exclude `src/Csm.CivisMetropolis.Mod` (`csm.civismetropolis`) from default deployment (`scripts/deploy-mods.ps1`), `-modcheck` sweeps (`scripts/run-modcheck-all.ps1`), and Workshop preview generation (`scripts/generate-code-mod-previews.py`). Standardize all **6 owned code mods** in `csm-optimality-suite` onto **`Ctrl+Shift+1` through `Ctrl+Shift+6`** (with optional `KeyCode.None` rebindable keys registered in `Settings > Input > Mods`).
+- **Rationale**:
+  - Prevents duplicate assembly loading, overlapping warfare mechanics, and conflicting Harmony hooks against the real `civis.metropolis` mod.
+  - Guarantees **zero hotkey conflict** with vanilla `F7` (Mod Console), `F8` (Metropolis Sandbox Menu), and the dedicated `civis.metropolis` agent's `F9` / `F10` bindings.
+  - Keeps `src/Csm.CivisMetropolis.Mod` in the repository strictly as archived reference/history without deploying it into `Mods\`.

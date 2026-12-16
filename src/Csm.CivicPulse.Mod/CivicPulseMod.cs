@@ -113,7 +113,7 @@ namespace Csm.CivicPulse.Mod
             Settings.RefreshIntervalSeconds = Mathf.Clamp(Settings.RefreshIntervalSeconds, 0.5f, 30f);
 
             Playset = PlaysetDetector.Detect();
-            _toggleWindowKey = SGModAPI.RegisterKey(this, "civic_pulse_toggle", "Civic Pulse Window", KeyCode.F10);
+            _toggleWindowKey = SGModAPI.RegisterKey(this, "civic_pulse_toggle", "Civic Pulse Window", KeyCode.None);
 
             BridgeServer = new CivicPulseTcpServer(HeadlineQueue, msg => Log($"[Bridge] {msg}"));
             BridgeServer.AllowHeadlineInjection = Settings.AllowHeadlineInjection;
@@ -154,7 +154,7 @@ namespace Csm.CivicPulse.Mod
                 new Color(0.18f, 0.72f, 0.88f, 1f),
                 new Color(0.62f, 0.96f, 1.00f, 1f),
                 out _generatedIconTexture);
-            SGModAPI.AddToolButton(icon, "CSM: Civic Pulse (F10)", ToggleWindow);
+            SGModAPI.AddToolButton(icon, "CSM: Civic Pulse (Ctrl+Shift+2)", ToggleWindow);
         }
 
         public override void OnCityReady(bool loadedFromSave)
@@ -173,7 +173,7 @@ namespace Csm.CivicPulse.Mod
         public override void OnSettingsUI(SGModSettingsUI ui)
         {
             ui.AddHeader($"{ModBuildInfo.CivicPulseTitle} v{ModBuildInfo.Version} — Load Proof & Bridge");
-            ui.AddText($"Status: LOADED OK  |  {Playset.SummaryLine}");
+            ui.AddText($"Status: LOADED OK  |  Hotkey: Ctrl+Shift+2 (rebindable)  |  {Playset.SummaryLine}");
             string bridgeUrl = BridgeServer != null && BridgeServer.IsRunning
                 ? $"LIVE at http://127.0.0.1:{BridgeServer.BoundPort}  (Requests: {BridgeServer.TotalRequests}, Last: {BridgeServer.LastRequestSummary})"
                 : (string.IsNullOrEmpty(LastBridgeError) ? "STOPPED" : $"STOPPED ({LastBridgeError})");
@@ -248,7 +248,9 @@ namespace Csm.CivicPulse.Mod
 
         internal void OnFrameUpdate(float deltaTime)
         {
-            if (_toggleWindowKey != null && _toggleWindowKey.Down)
+            bool combo = ModUiHelpers.IsCtrlShiftHotkeyDown(KeyCode.Alpha2);
+            bool rebound = _toggleWindowKey != null && _toggleWindowKey.key != KeyCode.None && _toggleWindowKey.Down;
+            if (combo || rebound)
             {
                 ToggleWindow();
             }

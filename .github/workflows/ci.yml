@@ -1,0 +1,29 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+permissions:
+  contents: read
+
+jobs:
+  test-core-and-bridge:
+    name: Core & CivicPulse Bridge Tests (.NET 8)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Run Csm.Optimality.Core.Tests
+        run: dotnet test tests/Csm.Optimality.Core.Tests/Csm.Optimality.Core.Tests.csproj -c Release --verbosity normal
+
+      - name: Run Csm.CivicPulse.Bridge.Tests
+        run: dotnet test tests/Csm.CivicPulse.Bridge.Tests/Csm.CivicPulse.Bridge.Tests.csproj -c Release --verbosity normal
