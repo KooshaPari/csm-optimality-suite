@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using Csm.LogisticsMobility.Mod.NativeUI;
 using Csm.Optimality.Core.Logistics;
@@ -39,6 +40,9 @@ namespace Csm.LogisticsMobility.Mod
                 typeof(NativeOverlaysRegistrar),
                 nameof(NativeOverlaysRegistrar.GetBuildingBar_Postfix));
             Log(SafeHarmony.GetSummaryLine());
+            SGModAPI.LotBuilt += OnLotBuiltForScores;
+            SGModAPI.LotRemoved += OnLotRemovedForScores;
+            SGModAPI.TrafficUpdated += OnTrafficUpdatedForScores;
             Log($"{DisplayTitle} loaded.");
         }
 
@@ -46,10 +50,81 @@ namespace Csm.LogisticsMobility.Mod
         {
             Outside.Clear();
             Gate.Clear();
+            Services.CustomLotSlots.Clear();
+            NativeOverlaysRegistrar.ClearScores();
             if (Settings.EnableBuildBar)
             {
                 Services.TryRegister(Log);
                 BuildBar.TryRegister(Log);
+            }
+            NativeOverlaysRegistrar.TryRegisterOverlayButton(Log);
+        }
+
+        private void OnLotBuiltForScores(LotUnit lot)
+        {
+            if (lot == null || lot.data == null)
+            {
+                return;
+            }
+
+            int service = lot.data.service;
+            if (service >= NativeServiceRegistrar.FirstSlot && service <= NativeServiceRegistrar.LastSlot)
+            {
+                Services.TrackLot(lot.data.lotIndex, service);
+                PublishScore(lot);
+            }
+        }
+
+        private void OnLotRemovedForScores(LotUnit lot)
+        {
+            if (lot == null || lot.data == null)
+            {
+                return;
+            }
+
+            Services.CustomLotSlots.Remove(lot.data.lotIndex);
+            NativeOverlaysRegistrar.RemoveLotScore(lot.data.lotIndex);
+        }
+
+        /// <summary>
+        /// Read-only refresh of tracked custom lots. Never writes TrafficManager.allAgents.
+        /// Score rule: Built = 100 (1 occupant unit), Constructing/Upgrading = 50, other states = 0.
+        /// </summary>
+        private void OnTrafficUpdatedForScores()
+        {
+            LotUnit[]? lots = LotManager.lots;
+            if (lots == null)
+            {
+                return;
+            }
+
+            foreach (int lotIndex in new List<int>(Services.CustomLotSlots.Keys))
+            {
+                if (lotIndex < 0 || lotIndex >= lots.Length || lots[lotIndex] == null)
+                {
+                    Services.CustomLotSlots.Remove(lotIndex);
+                    NativeOverlaysRegistrar.RemoveLotScore(lotIndex);
+                    continue;
+                }
+
+                PublishScore(lots[lotIndex]);
+            }
+        }
+
+        private static void PublishScore(LotUnit lot)
+        {
+            LotState state = lot.data.state;
+            if (state == LotState.Built)
+            {
+                NativeOverlaysRegistrar.SetLotScore(lot.data.lotIndex, 100f, 1);
+            }
+            else if (state == LotState.Constructing || state == LotState.Upgrading)
+            {
+                NativeOverlaysRegistrar.SetLotScore(lot.data.lotIndex, 50f, 0);
+            }
+            else
+            {
+                NativeOverlaysRegistrar.SetLotScore(lot.data.lotIndex, 0f, 0);
             }
         }
 
