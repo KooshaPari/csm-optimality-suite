@@ -1,0 +1,26 @@
+{
+  "name": "def_coastal_pier_battery",
+  "category": "prop",
+  "values": [
+    {
+      "key": "mesh",
+      "value": "Meshes/def_coastal_pier_battery.fbx"
+    },
+    {
+      "key": "far",
+      "value": "Meshes/def_coastal_pier_battery_far.fbx"
+    },
+    {
+      "key": "size",
+      "value": "6"
+    },
+    {
+      "key": "noShadows",
+      "value": "false"
+    },
+    {
+      "key": "placeable",
+      "value": "true"
+    }
+  ]
+}

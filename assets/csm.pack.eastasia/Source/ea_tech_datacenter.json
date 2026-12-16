@@ -1,0 +1,26 @@
+{
+  "name": "ea_tech_datacenter",
+  "category": "prop",
+  "values": [
+    {
+      "key": "mesh",
+      "value": "Meshes/ea_tech_datacenter.fbx"
+    },
+    {
+      "key": "far",
+      "value": "Meshes/ea_tech_datacenter_far.fbx"
+    },
+    {
+      "key": "size",
+      "value": "6"
+    },
+    {
+      "key": "noShadows",
+      "value": "false"
+    },
+    {
+      "key": "placeable",
+      "value": "true"
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "name": "ea_shotengai_arcade",
+  "category": "prop",
+  "values": [
+    {
+      "key": "mesh",
+      "value": "Meshes/ea_shotengai_arcade.fbx"
+    },
+    {
+      "key": "far",
+      "value": "Meshes/ea_shotengai_arcade_far.fbx"
+    },
+    {
+      "key": "size",
+      "value": "6"
+    },
+    {
+      "key": "noShadows",
+      "value": "false"
+    },
+    {
+      "key": "placeable",
+      "value": "true"
+    }
+  ]
+}

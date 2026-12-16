@@ -1,0 +1,26 @@
+{
+  "name": "ea_pencil_tower",
+  "category": "prop",
+  "values": [
+    {
+      "key": "mesh",
+      "value": "Meshes/ea_pencil_tower.fbx"
+    },
+    {
+      "key": "far",
+      "value": "Meshes/ea_pencil_tower_far.fbx"
+    },
+    {
+      "key": "size",
+      "value": "6"
+    },
+    {
+      "key": "noShadows",
+      "value": "false"
+    },
+    {
+      "key": "placeable",
+      "value": "true"
+    }
+  ]
+}

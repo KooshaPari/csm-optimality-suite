@@ -1,0 +1,26 @@
+{
+  "name": "def_border_checkpoint",
+  "category": "prop",
+  "values": [
+    {
+      "key": "mesh",
+      "value": "Meshes/def_border_checkpoint.fbx"
+    },
+    {
+      "key": "far",
+      "value": "Meshes/def_border_checkpoint_far.fbx"
+    },
+    {
+      "key": "size",
+      "value": "6"
+    },
+    {
+      "key": "noShadows",
+      "value": "false"
+    },
+    {
+      "key": "placeable",
+      "value": "true"
+    }
+  ]
+}

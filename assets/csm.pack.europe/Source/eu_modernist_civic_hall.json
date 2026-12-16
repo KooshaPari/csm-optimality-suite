@@ -1,0 +1,26 @@
+{
+  "name": "eu_modernist_civic_hall",
+  "category": "prop",
+  "values": [
+    {
+      "key": "mesh",
+      "value": "Meshes/eu_modernist_civic_hall.fbx"
+    },
+    {
+      "key": "far",
+      "value": "Meshes/eu_modernist_civic_hall_far.fbx"
+    },
+    {
+      "key": "size",
+      "value": "6"
+    },
+    {
+      "key": "noShadows",
+      "value": "false"
+    },
+    {
+      "key": "placeable",
+      "value": "true"
+    }
+  ]
+}

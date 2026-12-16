@@ -1,0 +1,26 @@
+{
+  "name": "na_drivein_diner",
+  "category": "prop",
+  "values": [
+    {
+      "key": "mesh",
+      "value": "Meshes/na_drivein_diner.fbx"
+    },
+    {
+      "key": "far",
+      "value": "Meshes/na_drivein_diner_far.fbx"
+    },
+    {
+      "key": "size",
+      "value": "6"
+    },
+    {
+      "key": "noShadows",
+      "value": "false"
+    },
+    {
+      "key": "placeable",
+      "value": "true"
+    }
+  ]
+}

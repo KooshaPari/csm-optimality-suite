@@ -1,0 +1,26 @@
+{
+  "name": "def_sam_launcher_pad",
+  "category": "prop",
+  "values": [
+    {
+      "key": "mesh",
+      "value": "Meshes/def_sam_launcher_pad.fbx"
+    },
+    {
+      "key": "far",
+      "value": "Meshes/def_sam_launcher_pad_far.fbx"
+    },
+    {
+      "key": "size",
+      "value": "6"
+    },
+    {
+      "key": "noShadows",
+      "value": "false"
+    },
+    {
+      "key": "placeable",
+      "value": "true"
+    }
+  ]
+}

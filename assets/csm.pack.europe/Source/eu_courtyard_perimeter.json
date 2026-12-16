@@ -1,0 +1,26 @@
+{
+  "name": "eu_courtyard_perimeter",
+  "category": "prop",
+  "values": [
+    {
+      "key": "mesh",
+      "value": "Meshes/eu_courtyard_perimeter.fbx"
+    },
+    {
+      "key": "far",
+      "value": "Meshes/eu_courtyard_perimeter_far.fbx"
+    },
+    {
+      "key": "size",
+      "value": "6"
+    },
+    {
+      "key": "noShadows",
+      "value": "false"
+    },
+    {
+      "key": "placeable",
+      "value": "true"
+    }
+  ]
+}

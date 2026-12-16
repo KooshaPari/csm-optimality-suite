@@ -1,0 +1,26 @@
+{
+  "name": "na_suburban_craftsman",
+  "category": "prop",
+  "values": [
+    {
+      "key": "mesh",
+      "value": "Meshes/na_suburban_craftsman.fbx"
+    },
+    {
+      "key": "far",
+      "value": "Meshes/na_suburban_craftsman_far.fbx"
+    },
+    {
+      "key": "size",
+      "value": "6"
+    },
+    {
+      "key": "noShadows",
+      "value": "false"
+    },
+    {
+      "key": "placeable",
+      "value": "true"
+    }
+  ]
+}

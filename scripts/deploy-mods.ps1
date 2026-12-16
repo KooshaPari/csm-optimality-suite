@@ -1,8 +1,8 @@
 ﻿<#
 .SYNOPSIS
-    Transactionally deploys all 8 CSM Optimality Suite mods into Citystate Metropolis\Mods
-    with pre-swap backup, forbidden-DLL hygiene enforcement, SHA-256 manifest (.deploy-manifest.json),
-    and -Rollback support. Never modifies Mods\disabled.txt or any Workshop / third-party mods.
+    Transactionally deploys all 12 CSM Optimality Suite mods (7 code mods + 5 clean-room asset packs totaling 34 props)
+    into Citystate Metropolis\Mods with pre-swap backup, forbidden-DLL hygiene enforcement, SHA-256 manifest
+    (.deploy-manifest.json), and -Rollback support. Never modifies Mods\disabled.txt or any Workshop / third-party mods.
 #>
 [CmdletBinding()]
 param(
@@ -69,13 +69,20 @@ $backupDir = Join-Path $BackupRoot ("backup-" + $stamp)
 New-Item -ItemType Directory -Force -Path $stagingRoot | Out-Null
 New-Item -ItemType Directory -Force -Path $backupDir | Out-Null
 $codeMods = @(
-    @{ Folder = "csm.statecraft";    Project = "Csm.Statecraft.Mod";      EntryDll = "CsmStatecraftMod.dll";      ExtraLibs = @(); ExtraData = @() },
-    @{ Folder = "csm.civicpulse";    Project = "Csm.CivicPulse.Mod";      EntryDll = "CsmCivicPulseMod.dll";      ExtraLibs = @(); ExtraData = @() },
-    @{ Folder = "csm.livingblocks";  Project = "Csm.LivingBlocks.Mod";    EntryDll = "CsmLivingBlocksMod.dll";    ExtraLibs = @(); ExtraData = @() },
-    @{ Folder = "csm.realeconomy";   Project = "Csm.RealEconomy.Mod";     EntryDll = "CsmRealEconomyMod.dll";     ExtraLibs = @(); ExtraData = @() },
-    @{ Folder = "csm.signalcontrol"; Project = "Csm.SignalControl.Mod";   EntryDll = "CsmSignalControlMod.dll";   ExtraLibs = @(); ExtraData = @() },
-    @{ Folder = "csm.dynamicworld";  Project = "Csm.DynamicWorld.Mod";    EntryDll = "CsmDynamicWorldMod.dll";    ExtraLibs = @(); ExtraData = @() },
+    @{ Folder = "csm.statecraft";      Project = "Csm.Statecraft.Mod";      EntryDll = "CsmStatecraftMod.dll";      ExtraLibs = @(); ExtraData = @() },
+    @{ Folder = "csm.civicpulse";      Project = "Csm.CivicPulse.Mod";      EntryDll = "CsmCivicPulseMod.dll";      ExtraLibs = @(); ExtraData = @() },
+    @{ Folder = "csm.livingblocks";    Project = "Csm.LivingBlocks.Mod";    EntryDll = "CsmLivingBlocksMod.dll";    ExtraLibs = @(); ExtraData = @() },
+    @{ Folder = "csm.realeconomy";     Project = "Csm.RealEconomy.Mod";     EntryDll = "CsmRealEconomyMod.dll";     ExtraLibs = @(); ExtraData = @() },
+    @{ Folder = "csm.signalcontrol";   Project = "Csm.SignalControl.Mod";   EntryDll = "CsmSignalControlMod.dll";   ExtraLibs = @(); ExtraData = @() },
+    @{ Folder = "csm.dynamicworld";    Project = "Csm.DynamicWorld.Mod";    EntryDll = "CsmDynamicWorldMod.dll";    ExtraLibs = @(); ExtraData = @() },
     @{ Folder = "csm.civismetropolis"; Project = "Csm.CivisMetropolis.Mod"; EntryDll = "CsmCivisMetropolisMod.dll"; ExtraLibs = @("Wsii.Civis.Core.dll"); ExtraData = @("data\packs\modern-default\roster.json") }
+)
+$assetPacks = @(
+    "csm.civic.landmarks",
+    "csm.pack.northamerica",
+    "csm.pack.europe",
+    "csm.pack.eastasia",
+    "csm.pack.defense"
 )
 $forbiddenDllPatterns = @("0Harmony.dll", "Newtonsoft.Json.dll", "Assembly-CSharp*.dll", "UnityEngine*.dll", "Unity.*.dll", "MemoryPack.dll")
 $allModFolders = @(
@@ -86,9 +93,13 @@ $allModFolders = @(
     "csm.signalcontrol",
     "csm.dynamicworld",
     "csm.civic.landmarks",
+    "csm.pack.northamerica",
+    "csm.pack.europe",
+    "csm.pack.eastasia",
+    "csm.pack.defense",
     "csm.civismetropolis"
 )
-Write-Host "=== STAGING ALL 8 MODS ==="
+Write-Host "=== STAGING ALL $($allModFolders.Count) MODS (7 CODE + 5 ASSET PACKS) ==="
 try {
     foreach ($spec in $codeMods) {
         $binDir = Join-Path $repoRoot ("src\" + $spec.Project + "\bin\Release\netstandard2.1")
@@ -115,17 +126,19 @@ try {
             Copy-Item -LiteralPath $dataSrc -Destination $dataDst -Force
         }
     }
-    # Stage Mod 7: csm.civic.landmarks (Pack A)
-    $packASrc = Join-Path $repoRoot "assets\csm.civic.landmarks"
-    $packAStage = Join-Path $stagingRoot "csm.civic.landmarks"
-    if (!(Test-Path -LiteralPath $packASrc -PathType Container)) { throw "Missing Mod 7 assets folder: $packASrc" }
-    New-Item -ItemType Directory -Force -Path $packAStage | Out-Null
-    Get-ChildItem -LiteralPath $packASrc -Recurse -File | ForEach-Object {
-        $rel = $_.FullName.Substring($packASrc.Length).TrimStart('\')
-        if ($rel -like "Source\Scripts\*") { return }
-        $dst = Join-Path $packAStage $rel
-        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $dst) | Out-Null
-        Copy-Item -LiteralPath $_.FullName -Destination $dst -Force
+    # Stage Mod 7 Asset Packs A-E (34 clean-room props total)
+    foreach ($packFolder in $assetPacks) {
+        $packSrc = Join-Path $repoRoot ("assets\" + $packFolder)
+        $packStage = Join-Path $stagingRoot $packFolder
+        if (!(Test-Path -LiteralPath $packSrc -PathType Container)) { throw "Missing Mod 7 assets folder: $packSrc" }
+        New-Item -ItemType Directory -Force -Path $packStage | Out-Null
+        Get-ChildItem -LiteralPath $packSrc -Recurse -File | ForEach-Object {
+            $rel = $_.FullName.Substring($packSrc.Length).TrimStart('\')
+            if ($rel -like "Source\Scripts\*" -or $rel -like "scripts\*" -or $_.Name -like "generate_pack_*.py" -or $_.Name -eq "build-report.json" -or $rel -like "*__pycache__*") { return }
+            $dst = Join-Path $packStage $rel
+            New-Item -ItemType Directory -Force -Path (Split-Path -Parent $dst) | Out-Null
+            Copy-Item -LiteralPath $_.FullName -Destination $dst -Force
+        }
     }
     # Hygiene check across entire staging tree
     $stagedFiles = Get-ChildItem -LiteralPath $stagingRoot -Recurse -File
@@ -232,3 +245,4 @@ try {
         Remove-Item -LiteralPath $stagingRoot -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
+

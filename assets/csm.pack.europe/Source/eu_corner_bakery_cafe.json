@@ -1,0 +1,26 @@
+{
+  "name": "eu_corner_bakery_cafe",
+  "category": "prop",
+  "values": [
+    {
+      "key": "mesh",
+      "value": "Meshes/eu_corner_bakery_cafe.fbx"
+    },
+    {
+      "key": "far",
+      "value": "Meshes/eu_corner_bakery_cafe_far.fbx"
+    },
+    {
+      "key": "size",
+      "value": "6"
+    },
+    {
+      "key": "noShadows",
+      "value": "false"
+    },
+    {
+      "key": "placeable",
+      "value": "true"
+    }
+  ]
+}

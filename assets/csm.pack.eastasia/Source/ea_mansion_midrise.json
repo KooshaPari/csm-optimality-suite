@@ -1,0 +1,26 @@
+{
+  "name": "ea_mansion_midrise",
+  "category": "prop",
+  "values": [
+    {
+      "key": "mesh",
+      "value": "Meshes/ea_mansion_midrise.fbx"
+    },
+    {
+      "key": "far",
+      "value": "Meshes/ea_mansion_midrise_far.fbx"
+    },
+    {
+      "key": "size",
+      "value": "6"
+    },
+    {
+      "key": "noShadows",
+      "value": "false"
+    },
+    {
+      "key": "placeable",
+      "value": "true"
+    }
+  ]
+}

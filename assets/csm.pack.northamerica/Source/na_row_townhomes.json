@@ -1,0 +1,26 @@
+{
+  "name": "na_row_townhomes",
+  "category": "prop",
+  "values": [
+    {
+      "key": "mesh",
+      "value": "Meshes/na_row_townhomes.fbx"
+    },
+    {
+      "key": "far",
+      "value": "Meshes/na_row_townhomes_far.fbx"
+    },
+    {
+      "key": "size",
+      "value": "6"
+    },
+    {
+      "key": "noShadows",
+      "value": "false"
+    },
+    {
+      "key": "placeable",
+      "value": "true"
+    }
+  ]
+}

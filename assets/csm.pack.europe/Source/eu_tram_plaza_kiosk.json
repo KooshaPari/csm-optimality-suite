@@ -1,0 +1,26 @@
+{
+  "name": "eu_tram_plaza_kiosk",
+  "category": "prop",
+  "values": [
+    {
+      "key": "mesh",
+      "value": "Meshes/eu_tram_plaza_kiosk.fbx"
+    },
+    {
+      "key": "far",
+      "value": "Meshes/eu_tram_plaza_kiosk_far.fbx"
+    },
+    {
+      "key": "size",
+      "value": "6"
+    },
+    {
+      "key": "noShadows",
+      "value": "false"
+    },
+    {
+      "key": "placeable",
+      "value": "true"
+    }
+  ]
+}

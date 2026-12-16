@@ -1,0 +1,26 @@
+{
+  "name": "na_strip_plaza",
+  "category": "prop",
+  "values": [
+    {
+      "key": "mesh",
+      "value": "Meshes/na_strip_plaza.fbx"
+    },
+    {
+      "key": "far",
+      "value": "Meshes/na_strip_plaza_far.fbx"
+    },
+    {
+      "key": "size",
+      "value": "6"
+    },
+    {
+      "key": "noShadows",
+      "value": "false"
+    },
+    {
+      "key": "placeable",
+      "value": "true"
+    }
+  ]
+}

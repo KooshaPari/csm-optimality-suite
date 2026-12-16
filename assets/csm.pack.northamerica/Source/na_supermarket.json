@@ -1,0 +1,26 @@
+{
+  "name": "na_supermarket",
+  "category": "prop",
+  "values": [
+    {
+      "key": "mesh",
+      "value": "Meshes/na_supermarket.fbx"
+    },
+    {
+      "key": "far",
+      "value": "Meshes/na_supermarket_far.fbx"
+    },
+    {
+      "key": "size",
+      "value": "6"
+    },
+    {
+      "key": "noShadows",
+      "value": "false"
+    },
+    {
+      "key": "placeable",
+      "value": "true"
+    }
+  ]
+}

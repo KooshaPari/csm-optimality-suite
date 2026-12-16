@@ -1,0 +1,26 @@
+{
+  "name": "ea_pocket_shrine_garden",
+  "category": "prop",
+  "values": [
+    {
+      "key": "mesh",
+      "value": "Meshes/ea_pocket_shrine_garden.fbx"
+    },
+    {
+      "key": "far",
+      "value": "Meshes/ea_pocket_shrine_garden_far.fbx"
+    },
+    {
+      "key": "size",
+      "value": "6"
+    },
+    {
+      "key": "noShadows",
+      "value": "false"
+    },
+    {
+      "key": "placeable",
+      "value": "true"
+    }
+  ]
+}

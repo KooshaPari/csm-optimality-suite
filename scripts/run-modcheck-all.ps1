@@ -14,6 +14,10 @@ param(
         "csm.signalcontrol",
         "csm.dynamicworld",
         "csm.civic.landmarks",
+        "csm.pack.northamerica",
+        "csm.pack.europe",
+        "csm.pack.eastasia",
+        "csm.pack.defense",
         "csm.civismetropolis"
     ),
     [string]$ModsRoot = (Join-Path $env:USERPROFILE "AppData\LocalLow\Andy Sztark\Citystate Metropolis\Mods"),
@@ -118,3 +122,4 @@ $summary | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $summaryPath -Enco
 Write-Host ""
 Write-Host "Summary written to: $summaryPath"
 if ($anyFailed) { exit 1 } else { exit 0 }
+

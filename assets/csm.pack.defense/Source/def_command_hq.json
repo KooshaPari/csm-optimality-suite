@@ -1,0 +1,26 @@
+{
+  "name": "def_command_hq",
+  "category": "prop",
+  "values": [
+    {
+      "key": "mesh",
+      "value": "Meshes/def_command_hq.fbx"
+    },
+    {
+      "key": "far",
+      "value": "Meshes/def_command_hq_far.fbx"
+    },
+    {
+      "key": "size",
+      "value": "6"
+    },
+    {
+      "key": "noShadows",
+      "value": "false"
+    },
+    {
+      "key": "placeable",
+      "value": "true"
+    }
+  ]
+}

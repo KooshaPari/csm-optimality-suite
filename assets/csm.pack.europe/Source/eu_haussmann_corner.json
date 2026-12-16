@@ -1,0 +1,26 @@
+{
+  "name": "eu_haussmann_corner",
+  "category": "prop",
+  "values": [
+    {
+      "key": "mesh",
+      "value": "Meshes/eu_haussmann_corner.fbx"
+    },
+    {
+      "key": "far",
+      "value": "Meshes/eu_haussmann_corner_far.fbx"
+    },
+    {
+      "key": "size",
+      "value": "6"
+    },
+    {
+      "key": "noShadows",
+      "value": "false"
+    },
+    {
+      "key": "placeable",
+      "value": "true"
+    }
+  ]
+}
