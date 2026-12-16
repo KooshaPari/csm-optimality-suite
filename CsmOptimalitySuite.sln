@@ -33,6 +33,7 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Csm.CivisMetropolis.Mod", "
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CsmSaveRenamer", "tools\CsmSaveRenamer\CsmSaveRenamer.csproj", "{E9B4C1A3-7D2F-48E5-B6A0-3C8E1D9F4A12}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Csm.LogisticsMobility.Mod", "src\Csm.LogisticsMobility.Mod\Csm.LogisticsMobility.Mod.csproj", "{CDA93BF8-72C8-4A3F-81D8-EC564972AB4C}" EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -43,6 +44,18 @@ Global
 		Release|x86 = Release|x86
 	EndGlobalSection
 	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{CDA93BF8-72C8-4A3F-81D8-EC564972AB4C}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{CDA93BF8-72C8-4A3F-81D8-EC564972AB4C}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{CDA93BF8-72C8-4A3F-81D8-EC564972AB4C}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{CDA93BF8-72C8-4A3F-81D8-EC564972AB4C}.Debug|x64.Build.0 = Debug|Any CPU
+		{CDA93BF8-72C8-4A3F-81D8-EC564972AB4C}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{CDA93BF8-72C8-4A3F-81D8-EC564972AB4C}.Debug|x86.Build.0 = Debug|Any CPU
+		{CDA93BF8-72C8-4A3F-81D8-EC564972AB4C}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{CDA93BF8-72C8-4A3F-81D8-EC564972AB4C}.Release|Any CPU.Build.0 = Release|Any CPU
+		{CDA93BF8-72C8-4A3F-81D8-EC564972AB4C}.Release|x64.ActiveCfg = Release|Any CPU
+		{CDA93BF8-72C8-4A3F-81D8-EC564972AB4C}.Release|x64.Build.0 = Release|Any CPU
+		{CDA93BF8-72C8-4A3F-81D8-EC564972AB4C}.Release|x86.ActiveCfg = Release|Any CPU
+		{CDA93BF8-72C8-4A3F-81D8-EC564972AB4C}.Release|x86.Build.0 = Release|Any CPU
 		{B7E1C4A2-8D3E-4C1F-9A4B-1E5D2F6C8A01}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{B7E1C4A2-8D3E-4C1F-9A4B-1E5D2F6C8A01}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{B7E1C4A2-8D3E-4C1F-9A4B-1E5D2F6C8A01}.Debug|x64.ActiveCfg = Debug|Any CPU
@@ -204,6 +217,7 @@ Global
 		HideSolutionNode = FALSE
 	EndGlobalSection
 	GlobalSection(NestedProjects) = preSolution
+		{CDA93BF8-72C8-4A3F-81D8-EC564972AB4C} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 		{71D1A27B-E88F-4BBF-8C8F-A50493AE7BCA} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 		{767A0CBB-8BA8-4FAC-8E12-A9DEDEB4ECA5} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 		{D48BB4C6-3266-4A6E-9491-58DBF5ED0063} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
