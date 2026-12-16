@@ -10,8 +10,9 @@ using UnityEngine;
 namespace Csm.Statecraft.Mod
 {
     /// <summary>
-    /// Mod 1: CSM: Statecraft — Political Compass, 36 Policies, Elections, Central Bank, Unrest,
-    /// Census policy/voice integration, and Spatial District Ordinances.
+    /// Mod 1: CSM: Statecraft - Political Compass, 36 Policies, 5-Party Coalition Parliament,
+    /// Capitol Custom Policy Forge (up to 8 laws), Central Bank Monetary Desk, Unrest,
+    /// Census policy/voice integration, Spatial District Ordinances, and Semantic Complement Mode.
     /// </summary>
     public sealed class StatecraftMod : SGCodeMod
     {
@@ -27,6 +28,14 @@ namespace Csm.Statecraft.Mod
         public StatecraftTickResult? LatestTickResult { get; private set; }
         public CityMacroInput LatestMacro { get; private set; }
         public int LastMoneyPrintMonthCredited { get; internal set; } = -1;
+
+        public bool IsComplementModeActive => Settings.YieldFlatTaxMultipliers;
+
+        public string ComplementModeStatus => Settings.YieldFlatTaxMultipliers
+            ? (Playset.HasExternalPolicyOrTaxOverhaul
+                ? "COMPLEMENT MODE (Auto-detected external policy/tax overhaul; flat tax/upkeep yielded, Central Bank/Parliament/Custom Forge/Spatial active)"
+                : "COMPLEMENT MODE (User-enabled; flat tax/upkeep yielded)")
+            : "FULL FISCAL MODE (All Statecraft tax, upkeep, and Central Bank levers active)";
 
         private SGModKey? _toggleWindowKey;
         private StatecraftUI? _ui;
@@ -46,6 +55,7 @@ namespace Csm.Statecraft.Mod
 
             StatecraftPatches.RegisterAll(SafeHarmony);
             Playset = PlaysetDetector.Detect();
+            ApplyComplementModeDefaults();
             CrossModBus.RegisterStatecraftLoaded();
 
             _toggleWindowKey = SGModAPI.RegisterKey(this, "statecraft_toggle", "Statecraft Window", KeyCode.None);
@@ -57,7 +67,7 @@ namespace Csm.Statecraft.Mod
                 _eventsSubscribed = true;
             }
 
-            Log($"{ModBuildInfo.StatecraftTitle} v{ModBuildInfo.Version} loaded. {SafeHarmony.GetSummaryLine()}. {Playset.SummaryLine}");
+            Log($"{ModBuildInfo.StatecraftTitle} v{ModBuildInfo.Version} loaded. {SafeHarmony.GetSummaryLine()}. {ComplementModeStatus}. {Playset.SummaryLine}");
         }
 
         public override void OnSceneReady()
@@ -100,7 +110,7 @@ namespace Csm.Statecraft.Mod
                 if (block != null)
                 {
                     Engine.LoadFromBlock(block, SaveReadMode.LenientProduction);
-                    Log($"Loaded Statecraft save ({Engine.State.CountActiveNonNeutralPolicies()} active policies, {Engine.State.Districts.Count} districts).");
+                    Log($"Loaded Statecraft save ({Engine.State.CountActiveNonNeutralPolicies()} active policies, {Engine.State.CustomPolicies.Count} custom laws, {Engine.State.Districts.Count} districts).");
                 }
             }
             catch (Exception ex)
@@ -114,6 +124,7 @@ namespace Csm.Statecraft.Mod
         {
             MapInfo = MapBoundsResolver.ReadLive();
             Playset = PlaysetDetector.Detect();
+            ApplyComplementModeDefaults();
 
             ExtendedCityTelemetry telemetry = CityMacroCollector.Collect();
             LatestMacro = telemetry.Macro;
@@ -128,7 +139,7 @@ namespace Csm.Statecraft.Mod
             RedrawDistrictOverlays();
             _ui?.RefreshIfOpen();
 
-            Log($"City ready (loadedFromSave={loadedFromSave}, map={MapInfo.WidthMeters:0}x{MapInfo.DepthMeters:0}m, Meridian={MapInfo.IsMeridianScale}, gov={PoliticalCompass.GetDisplayName(Engine.State.Compass.GovernmentType)}).");
+            Log($"City ready (loadedFromSave={loadedFromSave}, map={MapInfo.WidthMeters:0}x{MapInfo.DepthMeters:0}m, Meridian={MapInfo.IsMeridianScale}, gov={PoliticalCompass.GetDisplayName(Engine.State.Compass.GovernmentType)}, complementMode={IsComplementModeActive}).");
         }
 
         public override void OnSave(string folder)
@@ -156,6 +167,7 @@ namespace Csm.Statecraft.Mod
         {
             ui.AddHeader($"{ModBuildInfo.StatecraftTitle} v{ModBuildInfo.Version}");
             ui.AddText($"Hotkey: Ctrl+Shift+1 (rebindable)  |  Soft-Stacking Mode (2A): {Playset.SummaryLine}");
+            ui.AddText($"Fiscal Mode: {ComplementModeStatus}");
             if (SafeHarmony != null)
             {
                 ui.AddText(SafeHarmony.GetSummaryLine());
@@ -164,22 +176,29 @@ namespace Csm.Statecraft.Mod
                 {
                     PatchRecord r = records[i];
                     string badge = r.Applied ? "[OK]" : "[SKIP]";
-                    ui.AddText($"  {badge} {r.TargetName} — {r.StatusMessage}");
+                    ui.AddText($"  {badge} {r.TargetName} - {r.StatusMessage}");
                 }
             }
 
             ui.AddHeader("Simulation Systems");
-            ui.AddToggle("Policy Fiscal Effects (Taxes, Upkeep, Bond Spreads, Printing)", Settings.EnablePolicyFiscalEffects, v =>
+            ui.AddToggle("Policy Fiscal Effects (Central Bank Bond Spreads, Printing, & Policy Budget)", Settings.EnablePolicyFiscalEffects, v =>
             {
                 Settings.EnablePolicyFiscalEffects = v;
                 SGModSettings.Save(this, Settings);
+            });
+            ui.AddToggle("Complement Mode: Yield Flat Tax/Upkeep Multipliers (Auto-ON with Transitional Gov / Civic Charter / City Admin / Fair Budget / Economy Tuning)", Settings.YieldFlatTaxMultipliers, v =>
+            {
+                Settings.YieldFlatTaxMultipliers = v;
+                Settings.HasExplicitYieldFlatTaxPreference = true;
+                SGModSettings.Save(this, Settings);
+                _ui?.RefreshIfOpen();
             });
             ui.AddToggle("Demand, Mobility & Lot Modifiers", Settings.EnableDemandAndMobilityEffects, v =>
             {
                 Settings.EnableDemandAndMobilityEffects = v;
                 SGModSettings.Save(this, Settings);
             });
-            ui.AddToggle("Civic Unrest, Protests & Strikes", Settings.EnableUnrestAndStrikes, v =>
+            ui.AddToggle("Social Unrest, Strikes & Protests", Settings.EnableUnrestAndStrikes, v =>
             {
                 Settings.EnableUnrestAndStrikes = v;
                 SGModSettings.Save(this, Settings);
@@ -208,6 +227,14 @@ namespace Csm.Statecraft.Mod
                     _districtDraw.visible = v;
                 }
             });
+        }
+
+        private void ApplyComplementModeDefaults()
+        {
+            if (!Settings.HasExplicitYieldFlatTaxPreference && Playset.HasExternalPolicyOrTaxOverhaul)
+            {
+                Settings.YieldFlatTaxMultipliers = true;
+            }
         }
 
         public void ToggleWindow()
@@ -254,13 +281,52 @@ namespace Csm.Statecraft.Mod
                 return;
             }
 
-            Engine.State.MonthsUntilElection = 1;
             ExtendedCityTelemetry telemetry = CityMacroCollector.Collect();
             LatestMacro = telemetry.Macro;
-            LatestTickResult = Engine.StepMonth(LatestMacro);
-            DispatchTickEvents(LatestTickResult);
+            NewsEvent? snapNews = Engine.CallSnapElection(LatestMacro);
+            if (snapNews != null)
+            {
+                ModUiHelpers.PublishHeadline("Statecraft", snapNews.Title, snapNews.Body);
+            }
+
             PublishBusSnapshot();
             _ui?.RefreshIfOpen();
+        }
+
+        public bool TryAddCustomPolicy(CustomPolicySpec spec, out string? error)
+        {
+            bool ok = Engine.TryAddOrUpdateCustomPolicy(spec, out error);
+            if (ok)
+            {
+                SGModAPI.Notify($"[Statecraft] Enacted custom law {spec.Name}.", 4f);
+                PublishBusSnapshot();
+                _ui?.RefreshIfOpen();
+            }
+            else if (!string.IsNullOrEmpty(error))
+            {
+                SGModAPI.Notify($"[Statecraft] {error}", 4f);
+            }
+
+            return ok;
+        }
+
+        public void SetCustomPolicyEnabled(string policyId, bool enabled)
+        {
+            if (Engine.SetCustomPolicyEnabled(policyId, enabled))
+            {
+                PublishBusSnapshot();
+                _ui?.RefreshIfOpen();
+            }
+        }
+
+        public void RemoveCustomPolicy(string policyId)
+        {
+            if (Engine.RemoveCustomPolicy(policyId))
+            {
+                SGModAPI.Notify("[Statecraft] Custom law repealed.", 3f);
+                PublishBusSnapshot();
+                _ui?.RefreshIfOpen();
+            }
         }
 
         public void StartDistrictPainting()
@@ -313,7 +379,7 @@ namespace Csm.Statecraft.Mod
             _draftPolygon.Clear();
             RedrawDistrictOverlays();
             PublishBusSnapshot();
-            SGModAPI.Notify($"[Statecraft] District '{cleanName}' created.", 4f);
+            SGModAPI.Notify($"[Statecraft] District {cleanName} created.", 4f);
             _ui?.RefreshIfOpen();
             return true;
         }
@@ -359,7 +425,7 @@ namespace Csm.Statecraft.Mod
             Engine.AddOrReplaceDistrict(new DistrictDefinition(id, cleanName, poly, new DistrictOrdinances()));
             RedrawDistrictOverlays();
             PublishBusSnapshot();
-            SGModAPI.Notify($"[Statecraft] Created quick district '{cleanName}'.", 4f);
+            SGModAPI.Notify($"[Statecraft] Created quick district {cleanName}.", 4f);
             _ui?.RefreshIfOpen();
         }
 

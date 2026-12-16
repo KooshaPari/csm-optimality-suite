@@ -240,6 +240,18 @@ namespace Csm.Optimality.Core.DynamicWorld
         }
     }
 
+    public readonly struct HdrpVisualPolicy
+    {
+        public bool ShouldApplyHdrpOverrides { get; }
+        public bool AutoYieldedToCompanionMods { get; }
+        public string StatusReason { get; }
+        public HdrpVisualPolicy(bool shouldApplyHdrpOverrides, bool autoYieldedToCompanionMods, string statusReason)
+        {
+            ShouldApplyHdrpOverrides = shouldApplyHdrpOverrides;
+            AutoYieldedToCompanionMods = autoYieldedToCompanionMods;
+            StatusReason = statusReason;
+        }
+    }
     public sealed class DynamicWorldDayResult
     {
         public int Year { get; }
@@ -394,6 +406,31 @@ namespace Csm.Optimality.Core.DynamicWorld
             DisastersEnabled = disastersEnabled;
         }
 
+        public static HdrpVisualPolicy ResolveHdrpVisualPolicy(bool hasWeatherVisualMods, bool userHdrpSyncEnabled)
+        {
+            if (hasWeatherVisualMods)
+            {
+                return new HdrpVisualPolicy(
+                    shouldApplyHdrpOverrides: false,
+                    autoYieldedToCompanionMods: true,
+                    statusReason: "Auto-Yielded (Weather Effects / Vibrancy detected; simulation curves active)");
+            }
+            if (!userHdrpSyncEnabled)
+            {
+                return new HdrpVisualPolicy(
+                    shouldApplyHdrpOverrides: false,
+                    autoYieldedToCompanionMods: false,
+                    statusReason: "Disabled in Settings");
+            }
+            return new HdrpVisualPolicy(
+                shouldApplyHdrpOverrides: true,
+                autoYieldedToCompanionMods: false,
+                statusReason: "Enabled");
+        }
+        public static bool IsMeridianFullDaySpan(int minHourHundredths, int maxHourHundredths)
+        {
+            return minHourHundredths <= 100 && maxHourHundredths >= 2200;
+        }
         public static Season GetSeasonForMonth(int month1To12)
         {
             int m = ((month1To12 - 1) % 12 + 12) % 12 + 1;

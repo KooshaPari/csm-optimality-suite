@@ -45,6 +45,34 @@ namespace Csm.Optimality.Core.Tests
         }
 
         [Fact]
+        public void HdrpVisualPolicy_AutoYieldsWhenWeatherEffectsOrVibrancyLoaded_AndClassifiesMeridianSpan()
+        {
+            // When Weather Effects / Vibrancy are detected, HDRP overrides MUST auto-yield even if setting is enabled
+            HdrpVisualPolicy yielded = DynamicWorldEngine.ResolveHdrpVisualPolicy(hasWeatherVisualMods: true, userHdrpSyncEnabled: true);
+            Assert.False(yielded.ShouldApplyHdrpOverrides);
+            Assert.True(yielded.AutoYieldedToCompanionMods);
+            Assert.Contains("Auto-Yielded", yielded.StatusReason, StringComparison.Ordinal);
+
+            HdrpVisualPolicy yieldedOff = DynamicWorldEngine.ResolveHdrpVisualPolicy(hasWeatherVisualMods: true, userHdrpSyncEnabled: false);
+            Assert.False(yieldedOff.ShouldApplyHdrpOverrides);
+            Assert.True(yieldedOff.AutoYieldedToCompanionMods);
+
+            // Without Weather Effects / Vibrancy, user setting controls HDRP overrides
+            HdrpVisualPolicy active = DynamicWorldEngine.ResolveHdrpVisualPolicy(hasWeatherVisualMods: false, userHdrpSyncEnabled: true);
+            Assert.True(active.ShouldApplyHdrpOverrides);
+            Assert.False(active.AutoYieldedToCompanionMods);
+
+            HdrpVisualPolicy disabled = DynamicWorldEngine.ResolveHdrpVisualPolicy(hasWeatherVisualMods: false, userHdrpSyncEnabled: false);
+            Assert.False(disabled.ShouldApplyHdrpOverrides);
+            Assert.False(disabled.AutoYieldedToCompanionMods);
+
+            // Read-only Sun._.minHour/maxHour span classification: Vanilla 9..17.15 vs Meridian 0..24
+            Assert.False(DynamicWorldEngine.IsMeridianFullDaySpan(900, 1715));
+            Assert.True(DynamicWorldEngine.IsMeridianFullDaySpan(0, 2400));
+            Assert.True(DynamicWorldEngine.IsMeridianFullDaySpan(50, 2350));
+        }
+
+        [Fact]
         public void SeasonalWeatherEngine_IsDeterministicAcrossSeeds_AndEnforcesSeasonalValidity()
         {
             Assert.Equal(Season.Winter, DynamicWorldEngine.GetSeasonForMonth(1));

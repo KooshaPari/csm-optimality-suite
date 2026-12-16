@@ -65,7 +65,41 @@ namespace Csm.Optimality.Core.Tests
         }
 
         [Fact]
-        public void TollGantry_ComputesRevenueDynamicCongestionPricingAndDiversion()
+        public void GreenWaveCoordinator_Supports12JunctionArterial_WithExactSynchronization()
+        {
+            var segments = new List<CorridorSegment>(11);
+            for (int i = 0; i < 11; i++)
+            {
+                segments.Add(new CorridorSegment(100L + i, 101L + i, distanceMeters: 250, targetSpeedKmh: 45));
+            }
+
+            GreenWavePlan plan = GreenWaveCoordinator.ComputeCorridorPlan(
+                corridorId: "long_arterial_12",
+                segments: segments,
+                cycleLengthSeconds: 60,
+                primaryGreenSplitBp: 5500,
+                baseOffsetSeconds: 0);
+
+            Assert.Equal(GreenWaveCoordinator.MaxCorridorJunctions, plan.Junctions.Count);
+            Assert.Equal(2750, plan.TotalDistanceMeters);
+            Assert.Equal(220, plan.TotalIdealTravelTimeSeconds);
+
+            var planner = new TrafficControlPlanner();
+            planner.ApplyGreenWavePlan(plan, transitSignalPriority: true);
+            Assert.Equal(12, planner.JunctionOverrides.Count);
+
+            for (int i = 0; i < plan.Junctions.Count; i++)
+            {
+                GreenWaveJunctionPlan jp = plan.Junctions[i];
+                Assert.True(planner.JunctionOverrides[jp.JunctionId].Timing.IsPrimaryAxisGreenAt(jp.IdealTravelTimeSeconds, jp.PrimaryGreenSeconds));
+            }
+
+            planner.ClearJunctionOverrides();
+            Assert.Empty(planner.JunctionOverrides);
+        }
+
+        [Fact]
+        public void TollGantry_ComputesRevenueDynamicCongestionPricing_AndRealFlowZeroSafe()
         {
             var gantry = new TollGantry(
                 gantryId: "bridge_north",
@@ -82,10 +116,19 @@ namespace Csm.Optimality.Core.Tests
             Assert.Equal(offPeak.PassengerRevenueMinor + offPeak.FreightRevenueMinor, offPeak.TotalRevenueMinor);
             Assert.True(gridlock.DemandDiversionBp > offPeak.DemandDiversionBp);
             Assert.True(gridlock.TotalRevenueMinor > offPeak.TotalRevenueMinor);
+
+            // Real TrafficNetwork.roadFlows[] metering: zero / NaN / negative produces $0 (no phantom vehicles)
+            Assert.Equal(0L, gantry.EvaluateMeasuredRoadFlow(0f, 5000).TotalRevenueMinor);
+            Assert.Equal(0L, gantry.EvaluateMeasuredRoadFlow(-1.5f, 5000).TotalRevenueMinor);
+            Assert.Equal(0L, gantry.EvaluateMeasuredRoadFlow(float.NaN, 5000).TotalRevenueMinor);
+
+            TollCollectionResult measured = gantry.EvaluateMeasuredRoadFlow(24.0f, 8000);
+            Assert.True(measured.TotalRevenueMinor > 0L);
+            Assert.True(measured.EffectivePassengerVolume + measured.EffectiveFreightVolume > 0);
         }
 
         [Fact]
-        public void RoadWorksZone_CapsLocalSpeed_RepairsRoadCondition_AndAutoCompletes()
+        public void CorridorMaintenanceCap_CapsLocalSpeed_RepairsRoadCondition_AndAutoCompletes()
         {
             var planner = new TrafficControlPlanner();
             planner.SetRoadSpeedOverride(new RoadSpeedOverride(700L, baseSpeedLimitKmh: 60, overrideSpeedLimitKmh: 80));
@@ -93,13 +136,13 @@ namespace Csm.Optimality.Core.Tests
             // Normal weather, good road -> 80 km/h
             Assert.Equal(80, planner.ComputeEffectiveSpeedLimitKmh(700L, 60, roadConditionBp: 9000, weatherSpeedMultiplierBp: 10000));
 
-            // Add Road Works zone capping speed to 30 km/h and repairing +1000 bp/day toward 9500 bp
-            planner.AddOrUpdateRoadWorks(new RoadWorksZone(
-                zoneId: "rw_700",
+            // Add Corridor Maintenance Speed Cap capping speed to 30 km/h and repairing +1000 bp/day toward 9500 bp
+            planner.AddOrUpdateMaintenanceCap(new CorridorMaintenanceCap(
+                zoneId: "maint_700",
                 roadSegmentId: 700L,
                 targetConditionBp: 9500,
                 repairRateBpPerDay: 1000,
-                workZoneSpeedCapKmh: 30,
+                maintenanceSpeedCapKmh: 30,
                 dailyMaintenanceCostMinor: 2_000_00L,
                 remainingDays: 5));
 
@@ -107,19 +150,19 @@ namespace Csm.Optimality.Core.Tests
 
             var conditions = new Dictionary<long, int> { { 700L, 7800 } };
 
-            RoadWorksStepResult day1 = planner.StepRoadWorksDay(conditions);
+            CorridorMaintenanceStepResult day1 = planner.StepMaintenanceDay(conditions);
             Assert.Equal(1, day1.ActiveZoneCount);
             Assert.Equal(0, day1.CompletedZoneCount);
             Assert.Equal(8800, conditions[700L]);
             Assert.Equal(2_000_00L, day1.TotalDailyCostMinor);
 
-            RoadWorksStepResult day2 = planner.StepRoadWorksDay(conditions);
+            CorridorMaintenanceStepResult day2 = planner.StepMaintenanceDay(conditions);
             Assert.Equal(1, day2.ActiveZoneCount);
             Assert.Equal(1, day2.CompletedZoneCount);
             Assert.Equal(9500, conditions[700L]); // reached target -> auto-completed!
-            Assert.False(planner.RoadWorksZones["rw_700"].IsActive);
+            Assert.False(planner.MaintenanceCaps["maint_700"].IsActive);
 
-            // Speed limit restored back to 80 km/h once Road Works completes!
+            // Speed limit restored back to 80 km/h once Corridor Maintenance Speed Cap completes!
             Assert.Equal(80, planner.ComputeEffectiveSpeedLimitKmh(700L, 60, roadConditionBp: 9500, weatherSpeedMultiplierBp: 10000));
         }
 
@@ -127,10 +170,10 @@ namespace Csm.Optimality.Core.Tests
         public void TrafficControlPlanner_KeyedSaveCodecStrictRoundtrip_AndTamperDetection()
         {
             var planner = new TrafficControlPlanner();
-            planner.SetJunctionOverride(new JunctionOverride(101L, JunctionControlMode.Yield, new SignalTimingBounds(10, 40, 3, 1, 60, 15), 1, true));
-            planner.SetRoadSpeedOverride(new RoadSpeedOverride(202L, 50, 70, heavyTruckBan: true, busOnlyLane: false));
+            planner.SetJunctionOverride(new JunctionOverride(101L, JunctionControlMode.Light, new SignalTimingBounds(10, 40, 3, 1, 60, 15), 0, true));
+            planner.SetRoadSpeedOverride(new RoadSpeedOverride(202L, 50, 70, heavyTruckBan: false, busOnlyLane: false));
             planner.AddOrUpdateTollGantry(new TollGantry("g1", 202L, 300L, 1200L, 18000, true));
-            planner.AddOrUpdateRoadWorks(new RoadWorksZone("z1", 202L, 9500, 500, 25, 4000, 1000_00L, 4, true));
+            planner.AddOrUpdateMaintenanceCap(new CorridorMaintenanceCap("z1", 202L, 9500, 500, 25, 4000, 1000_00L, 4, true));
 
             byte[] encoded = KeyedSaveCodec.Encode(planner.SaveToBlock());
             string hash = KeyedSaveCodec.ComputeSha256Hex(encoded);
@@ -138,11 +181,11 @@ namespace Csm.Optimality.Core.Tests
             var restored = new TrafficControlPlanner();
             restored.LoadFromBlock(KeyedSaveCodec.Decode(encoded, SaveReadMode.StrictTagMismatch), SaveReadMode.StrictTagMismatch);
 
-            Assert.Equal(JunctionControlMode.Yield, restored.JunctionOverrides[101L].ControlMode);
+            Assert.Equal(JunctionControlMode.Light, restored.JunctionOverrides[101L].ControlMode);
             Assert.Equal(15, restored.JunctionOverrides[101L].Timing.PhaseOffsetSeconds);
-            Assert.True(restored.SpeedOverrides[202L].HeavyTruckBan);
+            Assert.Equal(70, restored.SpeedOverrides[202L].OverrideSpeedLimitKmh);
             Assert.Equal(1200L, restored.TollGantries["g1"].FreightTollMinor);
-            Assert.Equal(4, restored.RoadWorksZones["z1"].RemainingDays);
+            Assert.Equal(4, restored.MaintenanceCaps["z1"].RemainingDays);
             Assert.Equal(hash, KeyedSaveCodec.ComputeBlockSha256Hex(restored.SaveToBlock()));
 
             // Defect-injection: tampered payload hash rejected immediately

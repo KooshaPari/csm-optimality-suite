@@ -21,9 +21,10 @@ namespace Csm.Statecraft.Mod.UI
         private enum Tab
         {
             Policies = 0,
-            Compass = 1,
-            CentralBank = 2,
-            Districts = 3
+            Parliament = 1,
+            Compass = 2,
+            CentralBank = 3,
+            Districts = 4
         }
 
         private const float WindowWidth = 1760f;
@@ -38,6 +39,15 @@ namespace Csm.Statecraft.Mod.UI
         private Tab _activeTab = Tab.Policies;
         private PolicyDomain _activeDomain = PolicyDomain.FiscalAndTax;
         private string _newDistrictName = string.Empty;
+
+        // Custom Policy Creator draft state
+        private string _draftLawName = string.Empty;
+        private CustomPolicyBenefitLever _draftPrimaryLever = CustomPolicyBenefitLever.Education;
+        private int _draftPrimaryBp = 300;
+        private bool _draftUseSecondary;
+        private CustomPolicyBenefitLever _draftSecondaryLever = CustomPolicyBenefitLever.QualityOfLife;
+        private int _draftSecondaryBp = 200;
+        private CustomPolicyCostLever _draftCostLever = CustomPolicyCostLever.MunicipalUpkeep;
 
         public bool IsOpen => _windowRect != null && _windowRect.gameObject.activeSelf;
 
@@ -113,12 +123,12 @@ namespace Csm.Statecraft.Mod.UI
                 OnWindowClosed);
 
             float contentW = WindowWidth - (Padding * 2f);
-            float tabW = (contentW - 36f) / 4f;
+            float tabW = (contentW - 48f) / 5f;
             float tabY = 18f;
 
-            string[] tabLabels = new[] { "Policies (36)", "Compass & Elections", "Central Bank", "Districts" };
-            _tabButtons = new Button[4];
-            for (int i = 0; i < 4; i++)
+            string[] tabLabels = new[] { "Policies (36)", "Parliament & Laws", "Compass & Elections", "Central Bank", "Districts" };
+            _tabButtons = new Button[5];
+            for (int i = 0; i < 5; i++)
             {
                 int tabIndex = i;
                 _tabButtons[i] = kit.CreateButton(
@@ -129,7 +139,7 @@ namespace Csm.Statecraft.Mod.UI
                     tabW,
                     64f,
                     () => SelectTab((Tab)tabIndex),
-                    28f);
+                    26f);
             }
 
             _bodyHost = SGModUIResources.CreateContainer(
@@ -196,6 +206,9 @@ namespace Csm.Statecraft.Mod.UI
             {
                 case Tab.Policies:
                     BuildPoliciesTab(_bodyHost);
+                    break;
+                case Tab.Parliament:
+                    BuildParliamentTab(_bodyHost);
                     break;
                 case Tab.Compass:
                     BuildCompassTab(_bodyHost);
@@ -495,6 +508,211 @@ namespace Csm.Statecraft.Mod.UI
                     _mod.NotifyDistrictOrdinancesChanged();
                 }, 23f);
             }
+        }
+
+        private void BuildParliamentTab(RectTransform host)
+        {
+            SGModUIResources kit = SGModUIResources._;
+            float w = host.rect.width > 10f ? host.rect.width : (WindowWidth - (Padding * 2f));
+            float h = host.rect.height > 10f ? host.rect.height : (WindowHeight - 200f);
+            float leftW = (w - 24f) * 0.44f;
+            float rightW = (w - 24f) - leftW;
+
+            StatecraftState state = _mod.Engine.State;
+            ParliamentSnapshot parl = state.Parliament;
+
+            // Left panel: 100-Seat Coalition Parliament & Snap Election
+            RectTransform left = kit.CreatePanel(host, 0f, 0f, leftW, h - 12f, false);
+            float y = 18f;
+            kit.CreateLabel(left, "Coalition Parliament (100 Seats)", 20f, y, leftW - 40f, 44f, 32f, TextAlignmentOptions.Left, false);
+            y += 50f;
+
+            string majorityTag = parl.HasMajority ? "MAJORITY COALITION" : "MINORITY / FRACTURED";
+            kit.CreateLabel(left, $"Status: {majorityTag} ({parl.RulingCoalitionSeats}/100 seats)", 20f, y, leftW - 40f, 38f, 26f, TextAlignmentOptions.Left, false);
+            y += 40f;
+            kit.CreateLabel(left, $"Coalition Stability: {ModUiHelpers.FormatBpPercent(parl.CoalitionStabilityBp)}  |  No-Confidence Votes: {state.NoConfidenceVotesTriggered}", 20f, y, leftW - 40f, 36f, 24f, TextAlignmentOptions.Left, false);
+            y += 40f;
+
+            string riskText = state.IsAutocracy
+                ? "No-Confidence Risk: N/A (Autocracy)"
+                : (parl.VoteOfNoConfidenceTriggered
+                    ? "WARNING: VOTE OF NO CONFIDENCE IMMINENT (<30% Approval + Fractured Coalition)"
+                    : (state.Approval.TotalApprovalBp < 3500
+                        ? "No-Confidence Risk: ELEVATED (Approval below 35%)"
+                        : "No-Confidence Risk: LOW"));
+            kit.CreateLabel(left, riskText, 20f, y, leftW - 40f, 44f, 22f, TextAlignmentOptions.Left, true);
+            y += 54f;
+
+            kit.CreateLabel(left, "Chamber Apportionment:", 20f, y, leftW - 40f, 36f, 26f, TextAlignmentOptions.Left, false);
+            y += 42f;
+
+            IReadOnlyList<PartySeats> breakdown = parl.GetPartyBreakdown();
+            for (int i = 0; i < breakdown.Count; i++)
+            {
+                PartySeats ps = breakdown[i];
+                string badge = ps.InRulingCoalition ? "[RULING]" : "[OPPOSITION]";
+                kit.CreateLabel(
+                    left,
+                    $"  {CoalitionParliament.GetPartyDisplayName(ps.Party)}: {ps.Seats} seats  {badge}",
+                    20f, y, leftW - 40f, 36f, 24f, TextAlignmentOptions.Left, false);
+                y += 38f;
+            }
+
+            y += 18f;
+            CustomPolicySpec draftPreviewSpec = BuildDraftCustomPolicySpec();
+            PolicySupportPreview preview = _mod.Engine.PreviewCustomPolicySupport(draftPreviewSpec);
+            kit.CreateLabel(left, "Draft Law Legislative Support Preview:", 20f, y, leftW - 40f, 36f, 25f, TextAlignmentOptions.Left, false);
+            y += 38f;
+            kit.CreateLabel(left, $"  {preview.Summary}", 20f, y, leftW - 40f, 44f, 23f, TextAlignmentOptions.Left, true);
+            y += 56f;
+
+            kit.CreateButton(left, "Call Snap Election Now", 20f, y, 360f, 62f, () => _mod.CallSnapElection(), 26f);
+
+            // Right panel: Capitol Custom Policy Creator (up to 8 laws)
+            RectTransform right = kit.CreatePanel(host, leftW + 24f, 0f, rightW, h - 12f, false);
+            float ry = 18f;
+            kit.CreateLabel(right, $"Capitol Custom Policy Creator ({state.CustomPolicies.Count}/{CustomPolicyCreator.MaxCustomPolicies} Laws)", 20f, ry, rightW - 40f, 44f, 31f, TextAlignmentOptions.Left, false);
+            ry += 50f;
+
+            kit.CreateLabel(right, "Law Name:", 20f, ry + 6f, 150f, 46f, 24f, TextAlignmentOptions.Left, false);
+            kit.CreateInput(right, _draftLawName, 174f, ry, rightW - 200f, 54f, TMP_InputField.ContentType.Standard, s => _draftLawName = s ?? string.Empty, false);
+            ry += 66f;
+
+            kit.CreateLabel(right, $"Primary Benefit: {CustomPolicyCreator.GetBenefitLabel(_draftPrimaryLever)} (+{ModUiHelpers.FormatBpPercent(_draftPrimaryBp)})", 20f, ry + 8f, 470f, 42f, 23f, TextAlignmentOptions.Left, false);
+            kit.CreateButton(right, "Cycle Benefit", 500f, ry, 180f, 48f, () =>
+            {
+                _draftPrimaryLever = (CustomPolicyBenefitLever)(((int)_draftPrimaryLever + 1) % 6);
+                if (_draftUseSecondary && _draftSecondaryLever == _draftPrimaryLever)
+                {
+                    _draftSecondaryLever = (CustomPolicyBenefitLever)(((int)_draftSecondaryLever + 1) % 6);
+                }
+
+                RebuildActiveTab();
+            }, 21f);
+            kit.CreateButton(right, "-1%", 692f, ry, 84f, 48f, () =>
+            {
+                _draftPrimaryBp = Math.Clamp(_draftPrimaryBp - 100, CustomPolicyCreator.MinBenefitBp, CustomPolicyCreator.MaxPrimaryBenefitBp);
+                RebuildActiveTab();
+            }, 21f);
+            kit.CreateButton(right, "+1%", 786f, ry, 84f, 48f, () =>
+            {
+                _draftPrimaryBp = Math.Clamp(_draftPrimaryBp + 100, CustomPolicyCreator.MinBenefitBp, CustomPolicyCreator.MaxPrimaryBenefitBp);
+                RebuildActiveTab();
+            }, 21f);
+            ry += 58f;
+
+            string secLabel = _draftUseSecondary
+                ? $"Secondary Benefit: {CustomPolicyCreator.GetBenefitLabel(_draftSecondaryLever)} (+{ModUiHelpers.FormatBpPercent(_draftSecondaryBp)})"
+                : "Secondary Benefit: None (Optional)";
+            kit.CreateLabel(right, secLabel, 20f, ry + 8f, 470f, 42f, 23f, TextAlignmentOptions.Left, false);
+            kit.CreateButton(right, _draftUseSecondary ? "Remove 2nd" : "Add 2nd", 500f, ry, 180f, 48f, () =>
+            {
+                _draftUseSecondary = !_draftUseSecondary;
+                if (_draftUseSecondary && _draftSecondaryLever == _draftPrimaryLever)
+                {
+                    _draftSecondaryLever = (CustomPolicyBenefitLever)(((int)_draftPrimaryLever + 1) % 6);
+                }
+
+                RebuildActiveTab();
+            }, 21f);
+            if (_draftUseSecondary)
+            {
+                kit.CreateButton(right, "Cycle 2nd", 692f, ry, 178f, 48f, () =>
+                {
+                    _draftSecondaryLever = (CustomPolicyBenefitLever)(((int)_draftSecondaryLever + 1) % 6);
+                    if (_draftSecondaryLever == _draftPrimaryLever)
+                    {
+                        _draftSecondaryLever = (CustomPolicyBenefitLever)(((int)_draftSecondaryLever + 1) % 6);
+                    }
+
+                    RebuildActiveTab();
+                }, 21f);
+            }
+
+            ry += 58f;
+
+            int draftTotalBenefit = _draftPrimaryBp + (_draftUseSecondary ? _draftSecondaryBp : 0);
+            int requiredCostBp = CustomPolicyCreator.ComputeMinimumRequiredCostBp(draftTotalBenefit);
+            kit.CreateLabel(right, $"Mandatory Cost: {CustomPolicyCreator.GetCostLabel(_draftCostLever)} ({ModUiHelpers.FormatBpPercent(requiredCostBp)})", 20f, ry + 8f, 470f, 42f, 23f, TextAlignmentOptions.Left, false);
+            kit.CreateButton(right, "Cycle Cost", 500f, ry, 180f, 48f, () =>
+            {
+                _draftCostLever = (CustomPolicyCostLever)(((int)_draftCostLever + 1) % 3);
+                RebuildActiveTab();
+            }, 21f);
+            kit.CreateButton(right, "Enact Custom Law", 692f, ry, 230f, 48f, () =>
+            {
+                CustomPolicySpec spec = BuildDraftCustomPolicySpec();
+                if (_mod.TryAddCustomPolicy(spec, out _))
+                {
+                    _draftLawName = string.Empty;
+                }
+            }, 22f);
+            ry += 62f;
+
+            kit.CreateScrollList(right, 16f, ry, rightW - 32f, (h - 28f) - ry, out RectTransform lawList, 10f);
+            if (state.CustomPolicies.Count == 0)
+            {
+                RectTransform empty = SGModUIResources.AddRow(lawList, 72f);
+                kit.CreateLabel(empty, "No custom Capitol laws enacted yet. Configure 1-2 benefits + mandatory balancing cost above.", 12f, 10f, rightW - 72f, 52f, 22f, TextAlignmentOptions.Left, true);
+                return;
+            }
+
+            for (int i = 0; i < state.CustomPolicies.Count; i++)
+            {
+                CustomPolicySpec law = state.CustomPolicies[i];
+                RectTransform row = SGModUIResources.AddRow(lawList, 114f);
+                kit.CreatePanel(row, 0f, 0f, rightW - 60f, 110f, false);
+
+                string statusTag = law.Enabled ? "[ACTIVE]" : "[SUSPENDED]";
+                kit.CreateLabel(row, $"{law.Name}  {statusTag}", 14f, 8f, rightW - 340f, 36f, 24f, TextAlignmentOptions.Left, false);
+                string secSummary = law.SecondaryBenefit.HasValue
+                    ? $" + {CustomPolicyCreator.GetBenefitLabel(law.SecondaryBenefit.Value)} (+{ModUiHelpers.FormatBpPercent(law.SecondaryBenefitBp)})"
+                    : string.Empty;
+                kit.CreateLabel(
+                    row,
+                    $"Benefits: {CustomPolicyCreator.GetBenefitLabel(law.PrimaryBenefit)} (+{ModUiHelpers.FormatBpPercent(law.PrimaryBenefitBp)}){secSummary}  |  Cost: {CustomPolicyCreator.GetCostLabel(law.CostLever)} ({ModUiHelpers.FormatBpPercent(law.CostMagnitudeBp)})",
+                    14f, 48f, rightW - 340f, 54f, 20f, TextAlignmentOptions.Left, true);
+
+                string capturedLawId = law.Id;
+                bool nextEnabled = !law.Enabled;
+                kit.CreateButton(row, law.Enabled ? "Suspend" : "Enable", rightW - 300f, 30f, 120f, 48f, () => _mod.SetCustomPolicyEnabled(capturedLawId, nextEnabled), 21f);
+                kit.CreateButton(row, "Repeal", rightW - 170f, 30f, 105f, 48f, () => _mod.RemoveCustomPolicy(capturedLawId), 21f);
+            }
+        }
+
+        private CustomPolicySpec BuildDraftCustomPolicySpec()
+        {
+            string trimmedName = string.IsNullOrWhiteSpace(_draftLawName)
+                ? $"Civic Act #{_mod.Engine.State.CustomPolicies.Count + 1}"
+                : _draftLawName.Trim();
+            if (trimmedName.Length > CustomPolicyCreator.MaxNameLength)
+            {
+                trimmedName = trimmedName.Substring(0, CustomPolicyCreator.MaxNameLength);
+            }
+
+            int secBp = _draftUseSecondary ? Math.Min(_draftSecondaryBp, CustomPolicyCreator.MaxTotalBenefitBp - _draftPrimaryBp) : 0;
+            CustomPolicyBenefitLever? secOpt = (_draftUseSecondary && secBp >= CustomPolicyCreator.MinBenefitBp)
+                ? (CustomPolicyBenefitLever?)_draftSecondaryLever
+                : null;
+            if (!secOpt.HasValue)
+            {
+                secBp = 0;
+            }
+
+            int totalBenefit = _draftPrimaryBp + secBp;
+            int costBp = CustomPolicyCreator.ComputeMinimumRequiredCostBp(totalBenefit);
+            string id = $"custom_{_mod.Engine.State.CustomPolicies.Count + 1}_{_mod.Engine.State.LastMonthIndex}";
+
+            return new CustomPolicySpec(
+                id: id,
+                name: trimmedName,
+                primaryBenefit: _draftPrimaryLever,
+                primaryBenefitBp: _draftPrimaryBp,
+                secondaryBenefit: secOpt,
+                secondaryBenefitBp: secBp,
+                costLever: _draftCostLever,
+                costMagnitudeBp: costBp,
+                enabled: true);
         }
     }
 }

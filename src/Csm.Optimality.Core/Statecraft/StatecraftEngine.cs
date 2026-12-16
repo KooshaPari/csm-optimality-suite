@@ -34,6 +34,129 @@ namespace Csm.Optimality.Core.Statecraft
             }
 
             RecalculateCompassAndRegime();
+            RefreshParliament();
+        }
+
+        public bool TryAddOrUpdateCustomPolicy(CustomPolicySpec spec, out string? error)
+        {
+            if (!CustomPolicyCreator.TryValidate(spec, out error))
+            {
+                return false;
+            }
+
+            for (int i = 0; i < State.CustomPolicies.Count; i++)
+            {
+                if (string.Equals(State.CustomPolicies[i].Id, spec.Id, StringComparison.Ordinal))
+                {
+                    State.CustomPolicies[i] = spec;
+                    RecalculateCompassAndRegime();
+                    RefreshParliament();
+                    return true;
+                }
+            }
+
+            if (State.CustomPolicies.Count >= CustomPolicyCreator.MaxCustomPolicies)
+            {
+                error = $"Maximum of {CustomPolicyCreator.MaxCustomPolicies} custom policies reached.";
+                return false;
+            }
+
+            State.CustomPolicies.Add(spec);
+            State.PolicyShockCooldownMonths = Math.Min(12, State.PolicyShockCooldownMonths + 2);
+            State.PolicyShockBp = Math.Min(1500, State.PolicyShockBp + 150);
+            RecalculateCompassAndRegime();
+            RefreshParliament();
+
+            RecordNews(new NewsEvent(
+                id: $"custom_policy:{spec.Id}:m{State.LastMonthIndex}",
+                category: NewsEventCategory.CustomPolicyEnacted,
+                monthIndex: State.LastMonthIndex,
+                year: State.LastYear,
+                title: $"Capitol Law Enacted: {spec.Name}",
+                body: $"Custom law passed with {CustomPolicyCreator.GetBenefitLabel(spec.PrimaryBenefit)} (+{FormatBpPercent(spec.PrimaryBenefitBp)}) balanced by {CustomPolicyCreator.GetCostLabel(spec.CostLever)} ({FormatBpPercent(spec.CostMagnitudeBp)})."));
+
+            error = null;
+            return true;
+        }
+
+        public bool RemoveCustomPolicy(string policyId)
+        {
+            if (string.IsNullOrEmpty(policyId)) return false;
+
+            for (int i = 0; i < State.CustomPolicies.Count; i++)
+            {
+                if (string.Equals(State.CustomPolicies[i].Id, policyId, StringComparison.Ordinal))
+                {
+                    State.CustomPolicies.RemoveAt(i);
+                    RecalculateCompassAndRegime();
+                    RefreshParliament();
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        public bool SetCustomPolicyEnabled(string policyId, bool enabled)
+        {
+            if (string.IsNullOrEmpty(policyId)) return false;
+
+            for (int i = 0; i < State.CustomPolicies.Count; i++)
+            {
+                if (string.Equals(State.CustomPolicies[i].Id, policyId, StringComparison.Ordinal))
+                {
+                    if (State.CustomPolicies[i].Enabled == enabled)
+                    {
+                        return true;
+                    }
+
+                    State.CustomPolicies[i].Enabled = enabled;
+                    RecalculateCompassAndRegime();
+                    RefreshParliament();
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
+        public PolicySupportPreview PreviewPolicySupport(string policyId, int stanceIndex)
+        {
+            if (!PolicyCatalog.TryGetById(policyId, out PolicyDefinition? def) ||
+                def == null ||
+                stanceIndex < 0 ||
+                stanceIndex >= def.Stances.Count)
+            {
+                return new PolicySupportPreview(0, 0, CoalitionParliament.TotalSeats, false, "Invalid policy or stance.");
+            }
+
+            return CoalitionParliament.PreviewPolicySupport(State.Parliament, def.Stances[stanceIndex].Effects, State.IsAutocracy);
+        }
+
+        public PolicySupportPreview PreviewCustomPolicySupport(CustomPolicySpec spec)
+        {
+            if (spec == null) throw new ArgumentNullException(nameof(spec));
+            bool wasEnabled = spec.Enabled;
+            spec.Enabled = true;
+            PolicyEffects fx = spec.ComputeEffects();
+            spec.Enabled = wasEnabled;
+            return CoalitionParliament.PreviewPolicySupport(State.Parliament, fx, State.IsAutocracy);
+        }
+
+        public NewsEvent? CallSnapElection(CityMacroInput input)
+        {
+            if (State.IsAutocracy)
+            {
+                return null;
+            }
+
+            State.LastMonthIndex = input.MonthIndex;
+            State.LastYear = input.Year;
+            State.SnapElectionsCalled++;
+            NewsEvent electionNews = RunElection(input, isSnapElection: true, reason: "Snap Election");
+            RecordNews(electionNews);
+            RefreshParliament();
+            return electionNews;
         }
 
         public void SetCentralBankPolicyRate(int policyRateBp)
@@ -155,8 +278,8 @@ namespace Csm.Optimality.Core.Statecraft
 
             var tickNews = new List<NewsEvent>();
 
-            // 1. Aggregate all active policy effects & update 2D political compass
-            PolicyEffects effects = PolicyCatalog.AggregateEffects(State.ActivePolicyStances);
+            // 1. Aggregate all active policy effects (36 core + enabled custom laws) & update 2D political compass
+            PolicyEffects effects = AggregateAllPolicyEffects();
             GovernmentType priorGov = State.Compass.GovernmentType;
             RecalculateCompassAndRegime(effects);
 
@@ -171,7 +294,12 @@ namespace Csm.Optimality.Core.Statecraft
                     body: $"City governance transitioned to {PoliticalCompass.GetDisplayName(State.Compass.GovernmentType)}."));
             }
 
-            // 2. Decay policy shock cooldown
+            // 2. Decay policy shock & post-election no-confidence honeymoon cooldown
+            if (State.NoConfidenceCooldownMonths > 0)
+            {
+                State.NoConfidenceCooldownMonths--;
+            }
+            // 2b. Decay policy shock cooldown
             if (State.PolicyShockCooldownMonths > 0)
             {
                 State.PolicyShockCooldownMonths--;
@@ -234,18 +362,36 @@ namespace Csm.Optimality.Core.Statecraft
                     body: $"Debt-to-GDP stands at {FormatBpPercent(input.DebtToGdpBp)} with inflation at {FormatBpPercent(State.CentralBank.AnnualizedInflationBp)}."));
             }
 
-            // 9. Advance election cycle (or enforce authoritarian regime if autocracy)
+            // 9. Update Coalition Parliament, check Vote of No Confidence, and advance election cycle
+            RefreshParliament();
             if (State.IsAutocracy)
             {
                 State.RulingCoalition = RulingCoalition.AuthoritarianRegime;
+                RefreshParliament();
+            }
+            else if (State.Parliament.VoteOfNoConfidenceTriggered && State.NoConfidenceCooldownMonths <= 0 && State.MonthsUntilElection > 6)
+            {
+                State.NoConfidenceVotesTriggered++;
+                AddTickNews(tickNews, new NewsEvent(
+                    id: $"noconfidence:{State.NoConfidenceVotesTriggered}:m{input.MonthIndex}",
+                    category: NewsEventCategory.VoteOfNoConfidence,
+                    monthIndex: input.MonthIndex,
+                    year: input.Year,
+                    title: $"Vote of No Confidence Topples {State.RulingCoalition}",
+                    body: $"With approval at {FormatBpPercent(State.Approval.TotalApprovalBp)} and coalition holding {State.Parliament.RulingCoalitionSeats}/100 seats (stability {FormatBpPercent(State.Parliament.CoalitionStabilityBp)}), Parliament forced an immediate snap election."));
+
+                NewsEvent snapNews = RunElection(input, isSnapElection: true, reason: "Vote of No Confidence");
+                AddTickNews(tickNews, snapNews);
+                RefreshParliament();
             }
             else
             {
                 State.MonthsUntilElection--;
                 if (State.MonthsUntilElection <= 0)
                 {
-                    NewsEvent electionNews = RunElection(input);
+                    NewsEvent electionNews = RunElection(input, isSnapElection: false, reason: null);
                     AddTickNews(tickNews, electionNews);
+                    RefreshParliament();
                 }
             }
 
@@ -493,6 +639,25 @@ namespace Csm.Optimality.Core.Statecraft
                 block.SetString(prefix + "polygon", SerializePolygon(d.Polygon));
             }
 
+            block.SetInt32("statecraft.no_confidence_count", State.NoConfidenceVotesTriggered);
+            block.SetInt32("statecraft.snap_elections_called", State.SnapElectionsCalled);
+            block.SetInt32("custom_policy.count", State.CustomPolicies.Count);
+            for (int i = 0; i < State.CustomPolicies.Count; i++)
+            {
+                CustomPolicySpec cp = State.CustomPolicies[i];
+                string prefix = "custom_policy." + i.ToString(CultureInfo.InvariantCulture) + ".";
+                block.SetString(prefix + "id", cp.Id);
+                block.SetString(prefix + "name", cp.Name);
+                block.SetInt32(prefix + "primary_lever", (int)cp.PrimaryBenefit);
+                block.SetInt32(prefix + "primary_bp", cp.PrimaryBenefitBp);
+                block.SetBool(prefix + "has_secondary", cp.SecondaryBenefit.HasValue);
+                block.SetInt32(prefix + "secondary_lever", cp.SecondaryBenefit.HasValue ? (int)cp.SecondaryBenefit.Value : 0);
+                block.SetInt32(prefix + "secondary_bp", cp.SecondaryBenefitBp);
+                block.SetInt32(prefix + "cost_lever", (int)cp.CostLever);
+                block.SetInt32(prefix + "cost_bp", cp.CostMagnitudeBp);
+                block.SetBool(prefix + "enabled", cp.Enabled);
+            }
+
             return block;
         }
 
@@ -525,10 +690,13 @@ namespace Csm.Optimality.Core.Statecraft
                 "statecraft.blocs.right",
                 "statecraft.blocs.libertarian",
                 "statecraft.blocs.authoritarian",
-                "district.count"
+                "statecraft.no_confidence_count",
+                "statecraft.snap_elections_called",
+                "district.count",
+                "custom_policy.count"
             };
 
-            block.ValidateKnownKeys(knownExactKeys, new string[] { "policy.", "district." }, mode);
+            block.ValidateKnownKeys(knownExactKeys, new string[] { "policy.", "district.", "custom_policy." }, mode);
 
             if (block.TryGetInt64("statecraft.world_seed", out long seed, mode))
             {
@@ -620,13 +788,90 @@ namespace Csm.Optimality.Core.Statecraft
                 }
             }
 
+            State.NoConfidenceVotesTriggered = 0;
+            if (block.TryGetInt32("statecraft.no_confidence_count", out int noConf, mode))
+            {
+                State.NoConfidenceVotesTriggered = Math.Max(0, noConf);
+            }
+
+            State.SnapElectionsCalled = 0;
+            if (block.TryGetInt32("statecraft.snap_elections_called", out int snapCount, mode))
+            {
+                State.SnapElectionsCalled = Math.Max(0, snapCount);
+            }
+
+            State.CustomPolicies.Clear();
+            if (block.TryGetInt32("custom_policy.count", out int customCount, mode) && customCount > 0)
+            {
+                int capped = Math.Min(customCount, CustomPolicyCreator.MaxCustomPolicies);
+                for (int i = 0; i < capped; i++)
+                {
+                    string prefix = "custom_policy." + i.ToString(CultureInfo.InvariantCulture) + ".";
+                    if (block.TryGetString(prefix + "id", out string cpid, mode) &&
+                        block.TryGetString(prefix + "name", out string cpname, mode) &&
+                        block.TryGetInt32(prefix + "primary_lever", out int pLever, mode) &&
+                        block.TryGetInt32(prefix + "primary_bp", out int pBp, mode) &&
+                        block.TryGetInt32(prefix + "cost_lever", out int cLever, mode) &&
+                        block.TryGetInt32(prefix + "cost_bp", out int cBp, mode))
+                    {
+                        bool hasSec = false;
+                        int secLever = 0;
+                        int secBp = 0;
+                        bool enabled = true;
+                        block.TryGetBool(prefix + "has_secondary", out hasSec, mode);
+                        block.TryGetInt32(prefix + "secondary_lever", out secLever, mode);
+                        block.TryGetInt32(prefix + "secondary_bp", out secBp, mode);
+                        block.TryGetBool(prefix + "enabled", out enabled, mode);
+
+                        CustomPolicyBenefitLever? secOpt = hasSec && Enum.IsDefined(typeof(CustomPolicyBenefitLever), secLever)
+                            ? (CustomPolicyBenefitLever?)secLever
+                            : null;
+
+                        var spec = new CustomPolicySpec(
+                            id: cpid,
+                            name: cpname,
+                            primaryBenefit: Enum.IsDefined(typeof(CustomPolicyBenefitLever), pLever) ? (CustomPolicyBenefitLever)pLever : CustomPolicyBenefitLever.QualityOfLife,
+                            primaryBenefitBp: pBp,
+                            secondaryBenefit: secOpt,
+                            secondaryBenefitBp: secOpt.HasValue ? secBp : 0,
+                            costLever: Enum.IsDefined(typeof(CustomPolicyCostLever), cLever) ? (CustomPolicyCostLever)cLever : CustomPolicyCostLever.MunicipalUpkeep,
+                            costMagnitudeBp: cBp,
+                            enabled: enabled);
+
+                        if (CustomPolicyCreator.TryValidate(spec, out _))
+                        {
+                            State.CustomPolicies.Add(spec);
+                        }
+                    }
+                }
+            }
+
             RecalculateCompassAndRegime();
+            RefreshParliament();
+        }
+
+        private PolicyEffects AggregateAllPolicyEffects()
+        {
+            return PolicyCatalog.AggregateEffects(State.ActivePolicyStances) +
+                   CustomPolicyCreator.AggregateEffects(State.CustomPolicies);
         }
 
         private void RecalculateCompassAndRegime()
         {
-            PolicyEffects effects = PolicyCatalog.AggregateEffects(State.ActivePolicyStances);
+            PolicyEffects effects = AggregateAllPolicyEffects();
             RecalculateCompassAndRegime(effects);
+        }
+
+        private void RefreshParliament()
+        {
+            State.Parliament = CoalitionParliament.Evaluate(
+                State.VoterBlocs,
+                State.RulingCoalition,
+                State.Approval.TotalApprovalBp,
+                State.UnrestScoreBp,
+                State.IsAutocracy,
+                State.NoConfidenceVotesTriggered,
+                State.SnapElectionsCalled);
         }
 
         private void RecalculateCompassAndRegime(PolicyEffects effects)
@@ -880,7 +1125,7 @@ namespace Csm.Optimality.Core.Statecraft
             return CreditRating.D;
         }
 
-        private NewsEvent RunElection(CityMacroInput input)
+        private NewsEvent RunElection(CityMacroInput input, bool isSnapElection = false, string? reason = null)
         {
             RulingCoalition incumbent = State.RulingCoalition;
             int incumbencyAdjustment = (State.Approval.TotalApprovalBp - 5000) / 2;
@@ -902,17 +1147,21 @@ namespace Csm.Optimality.Core.Statecraft
             State.RulingCoalition = winner;
             State.ElectionsHeld++;
             State.MonthsUntilElection = State.ElectionCycleMonths;
+            State.NoConfidenceCooldownMonths = Math.Min(6, Math.Max(1, State.ElectionCycleMonths / 2));
 
             string outcome = winner == incumbent
                 ? $"{winner} retains power"
                 : $"{winner} unseats {incumbent}";
+            string prefix = isSnapElection
+                ? (string.IsNullOrEmpty(reason) ? "Snap Election" : reason)
+                : "Municipal Election";
 
             return new NewsEvent(
                 id: $"election:{State.ElectionsHeld}:m{input.MonthIndex}",
                 category: NewsEventCategory.ElectionHeld,
                 monthIndex: input.MonthIndex,
                 year: input.Year,
-                title: $"Municipal Election #{State.ElectionsHeld}: {outcome}",
+                title: $"{prefix} #{State.ElectionsHeld}: {outcome}",
                 body: $"Voters went to the polls with {FormatBpPercent(State.Approval.TotalApprovalBp)} approval. Blocs: Left {FormatBpPercent(State.VoterBlocs.LeftBp)}, Center {FormatBpPercent(State.VoterBlocs.CenterBp)}, Right {FormatBpPercent(State.VoterBlocs.RightBp)}.");
         }
 
