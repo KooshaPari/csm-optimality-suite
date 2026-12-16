@@ -9,16 +9,18 @@ using Csm.Optimality.Shared;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.HighDefinition;
+
 namespace Csm.DynamicWorld.Mod
 {
     /// <summary>
-    /// Mod 6: CSM: Dynamic World ΓÇö 24h rush-hour schedule synced to Sun._.hour,
-    /// deterministic 4-season weather with safe HDRP VolumetricClouds/Fog integration,
-    /// annual civic festivals (News + Fireworks), and opt-in urban disasters (disabled by default).
+    /// Mod 6: CSM: Dynamic World - 24h rush-hour schedule synced read-only to Sun._.hour (Meridian-safe),
+    /// deterministic 4-season weather with auto-yielding HDRP VolumetricClouds/Fog integration
+    /// (yields automatically to Weather Effects &amp; Vibrancy), annual civic festivals, and opt-in urban incidents.
     /// </summary>
     public sealed class DynamicWorldMod : SGCodeMod
     {
         private const string SaveFileName = "dynamicworld.csmopt";
+
         public static DynamicWorldMod? Instance { get; private set; }
         public DynamicWorldSettings Settings { get; private set; } = new DynamicWorldSettings();
         public SafeHarmony? SafeHarmony { get; private set; }
@@ -30,8 +32,11 @@ namespace Csm.DynamicWorld.Mod
         public HourlyScheduleProfile LatestSchedule { get; private set; } = DynamicWorldEngine.EvaluateScheduleAtSunHourHundredths(900);
         public DynamicWorldDayResult? LatestDayResult { get; private set; }
         public string HdrpSyncStatus { get; private set; } = "Fallback (not yet synced)";
+        public bool IsMeridianSunRange { get; private set; }
+        public bool IsHdrpVisualYielded => Playset.HasWeatherVisualMods || !Settings.EnableHdrpAtmosphereSync;
         public long CurrentMonthFestivalTourismMinor { get; private set; }
         public long LastCompletedMonthFestivalTourismMinor { get; private set; }
+
         private readonly List<UrbanDisasterEvent> _activeDisasters = new List<UrbanDisasterEvent>();
         private SGModKey? _rebindableKey;
         private DynamicWorldUI? _ui;
@@ -42,7 +47,10 @@ namespace Csm.DynamicWorld.Mod
         private bool _eventsSubscribed;
         private float _clockPollTimer;
         private string _lastAnnouncedFestivalKey = string.Empty;
+        private bool _appliedHdrpOverridesInScene;
+
         public IReadOnlyList<UrbanDisasterEvent> ActiveDisasters => _activeDisasters;
+
         public override void OnLoad()
         {
             Instance = this;
@@ -51,15 +59,19 @@ namespace Csm.DynamicWorld.Mod
             DynamicWorldPatches.RegisterAll(SafeHarmony);
             Playset = PlaysetDetector.Detect();
             _rebindableKey = SGModAPI.RegisterKey(this, "dynamic_world_toggle", "Dynamic World Window", KeyCode.None);
+
             if (!_eventsSubscribed)
             {
                 SGModAPI.DayPassed += OnDayPassed;
                 SGModAPI.MonthStarted += OnMonthStarted;
                 _eventsSubscribed = true;
             }
+
+            HdrpVisualPolicy policy = DynamicWorldEngine.ResolveHdrpVisualPolicy(Playset.HasWeatherVisualMods, Settings.EnableHdrpAtmosphereSync);
             string sha = ModBuildInfo.ResolveGitSha(typeof(DynamicWorldMod).Assembly);
-            Log($"{ModBuildInfo.DynamicWorldTitle} v{ModBuildInfo.Version} ({sha}) loaded (Opt-In Disasters={Settings.EnableOptInDisasters}). {SafeHarmony.GetSummaryLine()}. {Playset.SummaryLine}");
+            Log($"{ModBuildInfo.DynamicWorldTitle} v{ModBuildInfo.Version} ({sha}) loaded (Sun._.hour=READ-ONLY, HDRP={policy.StatusReason}, Opt-In Disasters={Settings.EnableOptInDisasters}). {SafeHarmony.GetSummaryLine()}. {Playset.SummaryLine}");
         }
+
         public override void OnSceneReady()
         {
             Engine = new DynamicWorldEngine(ComputeInitialSeed(), disastersEnabled: Settings.EnableOptInDisasters);
@@ -70,9 +82,14 @@ namespace Csm.DynamicWorld.Mod
             _activeDisasters.Clear();
             _lastAnnouncedFestivalKey = string.Empty;
             _clockPollTimer = 0f;
-            HdrpSyncStatus = "Waiting for city ready";
+            _appliedHdrpOverridesInScene = false;
+            IsMeridianSunRange = ReadIsMeridianSunSpan();
+            HdrpSyncStatus = Playset.HasWeatherVisualMods
+                ? "Auto-Yielded (Weather Effects / Vibrancy detected; simulation curves active)"
+                : "Waiting for city ready";
             CrossModBus.ClearCityDynamicWorld();
             DisposeSceneResources();
+
             _disasterDraw = new SGModDraw
             {
                 visible = Settings.ShowDisasterOverlays
@@ -81,6 +98,7 @@ namespace Csm.DynamicWorld.Mod
             _runnerHost = new GameObject("CsmDynamicWorldSceneRunner");
             _runner = _runnerHost.AddComponent<DynamicWorldSceneRunner>();
             _runner.Bind(this);
+
             Sprite icon = ModUiHelpers.LoadOrCreateToolbarIcon(
                 Folder,
                 new Color(0.20f, 0.56f, 0.92f, 1f),
@@ -88,6 +106,7 @@ namespace Csm.DynamicWorld.Mod
                 out _generatedIconTexture);
             SGModAPI.AddToolButton(icon, "CSM: Dynamic World (Ctrl+Shift+6)", ToggleWindow);
         }
+
         public override void OnLoadData(string folder)
         {
             try
@@ -106,20 +125,29 @@ namespace Csm.DynamicWorld.Mod
                 Engine = new DynamicWorldEngine(ComputeInitialSeed(), disastersEnabled: Settings.EnableOptInDisasters);
             }
         }
+
         public override void OnCityReady(bool loadedFromSave)
         {
             MapInfo = MapBoundsResolver.ReadLive();
             Playset = PlaysetDetector.Detect();
             Engine.DisastersEnabled = Settings.EnableOptInDisasters;
+            IsMeridianSunRange = ReadIsMeridianSunSpan();
             RefreshSunSchedule();
+
             if (LatestDayResult == null)
             {
                 EvaluateCurrentDay();
             }
+            else
+            {
+                SyncHdrpPolicyForCurrentWeather(LatestDayResult.Weather);
+            }
+
             RedrawDisasterOverlays();
             _ui?.RefreshIfOpen();
-            Log($"City ready (loadedFromSave={loadedFromSave}, {ModBuildInfo.FormatMapSummary(MapInfo)}, Season={Engine.CurrentSeason}, Weather={Engine.CurrentWeather}).");
+            Log($"City ready (loadedFromSave={loadedFromSave}, {ModBuildInfo.FormatMapSummary(MapInfo)}, SunReadOnly=True, MeridianClock={IsMeridianSunRange}, HdrpStatus={HdrpSyncStatus}, Season={Engine.CurrentSeason}, Weather={Engine.CurrentWeather}).");
         }
+
         public override void OnSave(string folder)
         {
             try
@@ -133,18 +161,22 @@ namespace Csm.DynamicWorld.Mod
                 LogError($"Failed to save Dynamic World data: {ex.Message}");
             }
         }
+
         public override void OnSceneUnloading()
         {
             CrossModBus.ClearCityDynamicWorld();
             DisposeSceneResources();
         }
+
         public override void OnSettingsUI(SGModSettingsUI ui)
         {
             string sha = ModBuildInfo.ResolveGitSha(typeof(DynamicWorldMod).Assembly);
-            ui.AddHeader($"{ModBuildInfo.DynamicWorldTitle} v{ModBuildInfo.Version} (git {sha}) ΓÇö Load Proof");
+            ui.AddHeader($"{ModBuildInfo.DynamicWorldTitle} v{ModBuildInfo.Version} (git {sha}) - Load Proof");
             ui.AddText($"Status: LOADED OK  |  Hotkey: Ctrl+Shift+6  |  {ModBuildInfo.FormatMapSummary(MapInfo)}");
             ui.AddText($"Soft-Stacking (2A): {Playset.SummaryLine}");
+            ui.AddText($"Sun._.hour Mode: STRICTLY READ-ONLY (Meridian 24h compatible; MeridianClock={IsMeridianSunRange})");
             ui.AddText($"HDRP Atmosphere Sync: {HdrpSyncStatus}");
+
             if (SafeHarmony != null)
             {
                 ui.AddText(SafeHarmony.GetSummaryLine());
@@ -152,11 +184,12 @@ namespace Csm.DynamicWorld.Mod
                 for (int i = 0; i < records.Count; i++)
                 {
                     PatchRecord r = records[i];
-                    ui.AddText($"  [{(r.Applied ? "OK" : "SKIP")}] {r.TargetName} ΓÇö {r.StatusMessage}");
+                    ui.AddText($"  [{(r.Applied ? "OK" : "SKIP")}] {r.TargetName} - {r.StatusMessage}");
                 }
             }
+
             ui.AddHeader("Subsystem Toggles");
-            ui.AddToggle("Enable 24h Rush-Hour Schedule Curves (reads Sun._.hour)", Settings.Enable24hScheduleCurves, v =>
+            ui.AddToggle("Enable 24h Rush-Hour Schedule Curves (reads Sun._.hour read-only)", Settings.Enable24hScheduleCurves, v =>
             {
                 Settings.Enable24hScheduleCurves = v;
                 SGModSettings.Save(this, Settings);
@@ -166,10 +199,18 @@ namespace Csm.DynamicWorld.Mod
                 Settings.EnableSeasonsAndWeather = v;
                 SGModSettings.Save(this, Settings);
             });
-            ui.AddToggle("Enable Safe HDRP VolumetricClouds & Fog Sync", Settings.EnableHdrpAtmosphereSync, v =>
+            string hdrpToggleLabel = Playset.HasWeatherVisualMods
+                ? "Enable Safe HDRP VolumetricClouds & Fog Sync (AUTO-YIELDED to Weather Effects / Vibrancy)"
+                : "Enable Safe HDRP VolumetricClouds & Fog Sync";
+            ui.AddToggle(hdrpToggleLabel, Settings.EnableHdrpAtmosphereSync, v =>
             {
                 Settings.EnableHdrpAtmosphereSync = v;
                 SGModSettings.Save(this, Settings);
+                if (LatestDayResult != null)
+                {
+                    SyncHdrpPolicyForCurrentWeather(LatestDayResult.Weather);
+                }
+                _ui?.RefreshIfOpen();
             });
             ui.AddToggle("Enable Annual Civic Festivals (Tourism & QoL Boost)", Settings.EnableCivicFestivals, v =>
             {
@@ -192,10 +233,12 @@ namespace Csm.DynamicWorld.Mod
                 RedrawDisasterOverlays();
             });
         }
+
         public void ToggleWindow()
         {
             _ui?.Toggle();
         }
+
         public void SetOptInDisasters(bool enabled)
         {
             Settings.EnableOptInDisasters = enabled;
@@ -206,9 +249,11 @@ namespace Csm.DynamicWorld.Mod
                 _activeDisasters.Clear();
                 RedrawDisasterOverlays();
             }
+
             SGModAPI.Notify($"[Dynamic World] Opt-in urban disasters {(enabled ? "ENABLED" : "DISABLED")}.", 3.5f);
             _ui?.RefreshIfOpen();
         }
+
         public void TriggerOptInDisasterDrill(UrbanDisasterType type)
         {
             if (!Settings.EnableOptInDisasters)
@@ -216,11 +261,13 @@ namespace Csm.DynamicWorld.Mod
                 SGModAPI.Notify("[Dynamic World] Enable Opt-In Disasters first before running a disaster event.", 4f);
                 return;
             }
+
             World? world = World._;
             int totalMonths = world != null ? Math.Max(0, world.totalMonths) : 0;
             int year = 2025 + (totalMonths / 12);
             int month1To12 = (totalMonths % 12) + 1;
             int pop = world != null ? Math.Max(500, world.population) : 5000;
+
             UrbanDisasterEvent? evt = Engine.TriggerDisaster(type, severityBp: 6500, year, month1To12, pop, MapInfo.Bounds);
             if (evt != null)
             {
@@ -228,17 +275,20 @@ namespace Csm.DynamicWorld.Mod
                 _ui?.RefreshIfOpen();
             }
         }
+
         public void RepairAllDisasters()
         {
             if (_activeDisasters.Count == 0)
             {
                 return;
             }
+
             long totalCostMinor = 0L;
             for (int i = 0; i < _activeDisasters.Count; i++)
             {
                 totalCostMinor += _activeDisasters[i].EstimatedRepairCostMinor;
             }
+
             ModUiHelpers.TryChargeTreasuryMinor(totalCostMinor);
             int cleared = _activeDisasters.Count;
             _activeDisasters.Clear();
@@ -246,6 +296,7 @@ namespace Csm.DynamicWorld.Mod
             SGModAPI.Notify($"[Dynamic World] Repaired {cleared} disaster zone(s) for {ModUiHelpers.FormatMinorCurrency(totalCostMinor)}.", 4f);
             _ui?.RefreshIfOpen();
         }
+
         public void LaunchCelebrationFireworks()
         {
             try
@@ -258,6 +309,7 @@ namespace Csm.DynamicWorld.Mod
                 LogWarning($"Fireworks launch skipped: {ex.Message}");
             }
         }
+
         internal void OnFrameUpdate(float deltaTime)
         {
             bool combo = ModUiHelpers.IsCtrlShiftHotkeyDown(KeyCode.Alpha6);
@@ -266,6 +318,7 @@ namespace Csm.DynamicWorld.Mod
             {
                 ToggleWindow();
             }
+
             _clockPollTimer += deltaTime;
             if (_clockPollTimer >= 0.5f)
             {
@@ -273,16 +326,19 @@ namespace Csm.DynamicWorld.Mod
                 RefreshSunSchedule();
             }
         }
+
         private void OnDayPassed()
         {
             EvaluateCurrentDay();
         }
+
         private void OnMonthStarted()
         {
             LastCompletedMonthFestivalTourismMinor = CurrentMonthFestivalTourismMinor;
             CurrentMonthFestivalTourismMinor = 0L;
             _ui?.RefreshIfOpen();
         }
+
         private void EvaluateCurrentDay()
         {
             try
@@ -294,6 +350,7 @@ namespace Csm.DynamicWorld.Mod
                 int dayOfMonth = world != null ? Math.Clamp(world.day + 1, 1, 30) : 1;
                 int pop = world != null ? Math.Max(0, world.population) : 0;
                 Engine.DisastersEnabled = Settings.EnableOptInDisasters;
+
                 LivingBlocksBusSnapshot lb = CrossModBus.GetLivingBlocksSnapshot();
                 DynamicWorldDayResult dayRes = Engine.StepDay(
                     year: year,
@@ -303,6 +360,7 @@ namespace Csm.DynamicWorld.Mod
                     mapBounds: MapInfo.Bounds,
                     megaprojectPrestigeBp: lb.PrestigeBonusBp);
                 LatestDayResult = dayRes;
+
                 // Publish weather telemetry to CrossModBus for Mod 4 (Lifelines) & Mod 5 (Signal Control)
                 if (Settings.EnableSeasonsAndWeather)
                 {
@@ -312,15 +370,10 @@ namespace Csm.DynamicWorld.Mod
                         seasonalWaterLoadMultiplierBp: dayRes.Weather.CoolingLoadMultiplierBp,
                         weatherRoadSpeedMultiplierBp: dayRes.Weather.RoadSpeedMultiplierBp,
                         weatherWearBp: Math.Clamp(weatherWearBp, 1000, 7500)));
-                    if (Settings.EnableHdrpAtmosphereSync)
-                    {
-                        ApplyHdrpAtmosphere(dayRes.Weather);
-                    }
-                    else
-                    {
-                        HdrpSyncStatus = "Disabled in Settings";
-                    }
+
+                    SyncHdrpPolicyForCurrentWeather(dayRes.Weather);
                 }
+
                 // Handle annual civic festivals
                 if (Settings.EnableCivicFestivals && dayRes.ActiveFestival != null)
                 {
@@ -333,17 +386,20 @@ namespace Csm.DynamicWorld.Mod
                             "Dynamic World",
                             dayRes.ActiveFestival.OpeningHeadline.Title,
                             dayRes.ActiveFestival.OpeningHeadline.Body);
+
                         if (Settings.EnableFestivalFireworks)
                         {
                             try { Fireworks._?.Launch(4); } catch { }
                         }
                     }
                 }
+
                 // Handle opt-in urban disasters
                 if (Settings.EnableOptInDisasters && dayRes.TriggeredDisaster != null)
                 {
                     RegisterDisaster(dayRes.TriggeredDisaster);
                 }
+
                 _ui?.RefreshIfOpen();
             }
             catch (Exception ex)
@@ -351,6 +407,7 @@ namespace Csm.DynamicWorld.Mod
                 LogWarning($"Dynamic World daily tick warning: {ex.Message}");
             }
         }
+
         private void RegisterDisaster(UrbanDisasterEvent evt)
         {
             _activeDisasters.Add(evt);
@@ -358,18 +415,26 @@ namespace Csm.DynamicWorld.Mod
             {
                 _activeDisasters.RemoveAt(0);
             }
+
             ModUiHelpers.PublishHeadline("Dynamic World", evt.Headline.Title, evt.Headline.Body, 6f);
             RedrawDisasterOverlays();
         }
+
         private void RefreshSunSchedule()
         {
             if (!Settings.Enable24hScheduleCurves)
             {
                 return;
             }
+
+            IsMeridianSunRange = ReadIsMeridianSunSpan();
             int hundredths = ReadSunHourHundredths();
             LatestSchedule = DynamicWorldEngine.EvaluateScheduleAtSunHourHundredths(hundredths);
         }
+
+        /// <summary>
+        /// Strictly read-only inspection of Sun._.hour. Never mutates Sun._, _SGSunDirection, or sky exposure.
+        /// </summary>
         private static int ReadSunHourHundredths()
         {
             try
@@ -385,10 +450,92 @@ namespace Csm.DynamicWorld.Mod
             {
                 // Fallback to 09:00 if Sun singleton is unavailable.
             }
+
             return 900;
         }
+
+        /// <summary>
+        /// Strictly read-only check of Sun._.minHour / maxHour to distinguish Meridian 0..24h from vanilla 9..17.15h.
+        /// </summary>
+        private static bool ReadIsMeridianSunSpan()
+        {
+            try
+            {
+                if (Sun._ != null &&
+                    !float.IsNaN(Sun._.minHour) && !float.IsInfinity(Sun._.minHour) &&
+                    !float.IsNaN(Sun._.maxHour) && !float.IsInfinity(Sun._.maxHour))
+                {
+                    int minH = Math.Clamp((int)Math.Round(Sun._.minHour * 100f), 0, 2400);
+                    int maxH = Math.Clamp((int)Math.Round(Sun._.maxHour * 100f), 0, 2400);
+                    return DynamicWorldEngine.IsMeridianFullDaySpan(minH, maxH);
+                }
+            }
+            catch
+            {
+                // Fallback to false if Sun singleton is unavailable.
+            }
+
+            return false;
+        }
+
+        private void SyncHdrpPolicyForCurrentWeather(WeatherEffects weather)
+        {
+            HdrpVisualPolicy policy = DynamicWorldEngine.ResolveHdrpVisualPolicy(
+                Playset.HasWeatherVisualMods,
+                Settings.EnableHdrpAtmosphereSync);
+
+            if (!policy.ShouldApplyHdrpOverrides)
+            {
+                ReleaseHdrpOverridesIfPreviouslyApplied();
+                HdrpSyncStatus = policy.StatusReason;
+                return;
+            }
+
+            ApplyHdrpAtmosphere(weather);
+        }
+
+        private void ReleaseHdrpOverridesIfPreviouslyApplied()
+        {
+            if (!_appliedHdrpOverridesInScene)
+            {
+                return;
+            }
+
+            _appliedHdrpOverridesInScene = false;
+            try
+            {
+                PlayerSettings? ps = PlayerSettings._;
+                Volume? volume = ps != null ? ps.m_Volume : null;
+                VolumeProfile? profile = volume != null ? volume.profile : null;
+                if (profile == null) return;
+
+                if (profile.TryGet<VolumetricClouds>(out VolumetricClouds clouds) && clouds != null)
+                {
+                    clouds.densityMultiplier.overrideState = false;
+                    clouds.sunLightDimmer.overrideState = false;
+                }
+
+                if (profile.TryGet<Fog>(out Fog fog) && fog != null)
+                {
+                    fog.meanFreePath.overrideState = false;
+                }
+            }
+            catch
+            {
+                // Best-effort release only.
+            }
+        }
+
         private void ApplyHdrpAtmosphere(WeatherEffects weather)
         {
+            // Double-guard: never write HDRP VolumetricClouds or Fog when Weather Effects or Vibrancy is loaded.
+            if (Playset.HasWeatherVisualMods)
+            {
+                ReleaseHdrpOverridesIfPreviouslyApplied();
+                HdrpSyncStatus = "Auto-Yielded (Weather Effects / Vibrancy detected; simulation curves active)";
+                return;
+            }
+
             try
             {
                 PlayerSettings? ps = PlayerSettings._;
@@ -399,6 +546,7 @@ namespace Csm.DynamicWorld.Mod
                     HdrpSyncStatus = "Fallback (HDRP Volume unavailable)";
                     return;
                 }
+
                 bool touched = false;
                 if (profile.TryGet<VolumetricClouds>(out VolumetricClouds clouds) && clouds != null)
                 {
@@ -409,6 +557,7 @@ namespace Csm.DynamicWorld.Mod
                     clouds.sunLightDimmer.value = Mathf.Lerp(1.0f, 0.55f, cover);
                     touched = true;
                 }
+
                 if (profile.TryGet<Fog>(out Fog fog) && fog != null)
                 {
                     float fogRatio = Mathf.Clamp01(weather.FogDensityBp / 10000f);
@@ -416,6 +565,8 @@ namespace Csm.DynamicWorld.Mod
                     fog.meanFreePath.value = Mathf.Lerp(2800f, 380f, fogRatio);
                     touched = true;
                 }
+
+                _appliedHdrpOverridesInScene = touched;
                 HdrpSyncStatus = touched
                     ? $"HDRP Active (Clouds {weather.CloudCoverBp / 100}%, Fog {weather.FogDensityBp / 100}%)"
                     : "Fallback (No VolumetricClouds/Fog components in VolumeProfile)";
@@ -425,12 +576,14 @@ namespace Csm.DynamicWorld.Mod
                 HdrpSyncStatus = $"Fallback ({ex.GetType().Name})";
             }
         }
+
         public void RedrawDisasterOverlays()
         {
             if (_disasterDraw == null) return;
             _disasterDraw.Clear();
             _disasterDraw.visible = Settings.ShowDisasterOverlays && Settings.EnableOptInDisasters && _activeDisasters.Count > 0;
             if (!_disasterDraw.visible) return;
+
             Color redAlert = new Color(1.0f, 0.22f, 0.18f, 1f);
             for (int i = 0; i < _activeDisasters.Count; i++)
             {
@@ -449,6 +602,7 @@ namespace Csm.DynamicWorld.Mod
                 }
             }
         }
+
         private static ulong ComputeInitialSeed()
         {
             try
@@ -464,22 +618,26 @@ namespace Csm.DynamicWorld.Mod
                 return 42UL;
             }
         }
+
         private void DisposeSceneResources()
         {
             _ui?.Dispose();
             _ui = null;
+
             if (_disasterDraw != null)
             {
                 _disasterDraw.Clear();
                 _disasterDraw.Dispose();
                 _disasterDraw = null;
             }
+
             if (_runnerHost != null)
             {
                 UnityEngine.Object.Destroy(_runnerHost);
                 _runnerHost = null;
                 _runner = null;
             }
+
             if (_generatedIconTexture != null)
             {
                 UnityEngine.Object.Destroy(_generatedIconTexture);
@@ -487,6 +645,7 @@ namespace Csm.DynamicWorld.Mod
             }
         }
     }
+
     internal sealed class DynamicWorldSceneRunner : MonoBehaviour
     {
         private DynamicWorldMod? _mod;

@@ -40,7 +40,9 @@ namespace Csm.Optimality.Core.Statecraft
         CreditRatingChanged = 2,
         UnrestChanged = 3,
         CentralBankAction = 4,
-        GovernmentShifted = 5
+        GovernmentShifted = 5,
+        VoteOfNoConfidence = 6,
+        CustomPolicyEnacted = 7
     }
 
     /// <summary>
@@ -664,10 +666,34 @@ namespace Csm.Optimality.Core.Statecraft
 
         public List<DistrictDefinition> Districts { get; } = new List<DistrictDefinition>();
         public List<NewsEvent> RecentNews { get; } = new List<NewsEvent>();
+        public List<CustomPolicySpec> CustomPolicies { get; } = new List<CustomPolicySpec>();
+        public ParliamentSnapshot Parliament { get; set; } = CoalitionParliament.Evaluate(
+            VoterBlocShares.Default,
+            RulingCoalition.CenterCoalition,
+            ApprovalBreakdown.DefaultBaseBp,
+            0,
+            false);
+        public int NoConfidenceVotesTriggered { get; set; } = 0;
+        public int SnapElectionsCalled { get; set; } = 0;
+        public int NoConfidenceCooldownMonths { get; set; } = 0;
 
         public int GetPolicyStance(string policyId)
         {
             return ActivePolicyStances.TryGetValue(policyId, out int stance) ? stance : 0;
+        }
+
+        public int CountEnabledCustomPolicies()
+        {
+            int count = 0;
+            for (int i = 0; i < CustomPolicies.Count; i++)
+            {
+                if (CustomPolicies[i].Enabled)
+                {
+                    count++;
+                }
+            }
+
+            return count;
         }
 
         public int CountActiveNonNeutralPolicies()

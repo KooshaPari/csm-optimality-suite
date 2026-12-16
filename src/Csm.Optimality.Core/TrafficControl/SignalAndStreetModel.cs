@@ -210,6 +210,9 @@ namespace Csm.Optimality.Core.TrafficControl
     /// </summary>
     public static class GreenWaveCoordinator
     {
+        public const int MinCorridorJunctions = 2;
+        public const int MaxCorridorJunctions = 12;
+
         public static GreenWavePlan ComputeCorridorPlan(
             string corridorId,
             IReadOnlyList<CorridorSegment> segments,
@@ -377,6 +380,23 @@ namespace Csm.Optimality.Core.TrafficControl
         }
 
         /// <summary>
+        /// Meters real TrafficNetwork.roadFlows[] scalar into passenger/freight volume and evaluates toll collection.
+        /// Zero/negative/NaN flow yields zero toll revenue (no phantom vehicles).
+        /// </summary>
+        public TollCollectionResult EvaluateMeasuredRoadFlow(float rawRoadFlow, int currentCongestionBp)
+        {
+            if (!IsActive || float.IsNaN(rawRoadFlow) || float.IsInfinity(rawRoadFlow) || rawRoadFlow <= 0f)
+            {
+                return new TollCollectionResult(GantryId, 0, 0, 10000, 0L, 0L, 0);
+            }
+
+            int totalVehicles = Math.Max(1, (int)Math.Round(rawRoadFlow * 10f));
+            int freight = totalVehicles / 6;
+            int passenger = totalVehicles - freight;
+            return EvaluateTraffic(passenger, freight, currentCongestionBp);
+        }
+
+        /// <summary>
         /// Computes exact minor-unit toll revenue (volume * fee) for Budget._.Charge integration,
         /// with optional dynamic congestion pricing and price-elastic volume diversion.
         /// </summary>
@@ -421,24 +441,29 @@ namespace Csm.Optimality.Core.TrafficControl
         }
     }
 
-    public sealed class RoadWorksZone
+    /// <summary>
+    /// Scheduled Corridor Maintenance Speed Cap zone: enforces a temporary speed cap on a corridor
+    /// segment via TrafficNetwork.roadSpeedLimits[] / roadDrivingSpeeds[] while repairing road condition daily.
+    /// (Renamed from RoadWorksZone to avoid collision with Workshop mod Roadworks.)
+    /// </summary>
+    public sealed class CorridorMaintenanceCap
     {
         public string ZoneId { get; }
         public long RoadSegmentId { get; }
         public int TargetConditionBp { get; set; }
         public int RepairRateBpPerDay { get; set; }
-        public int WorkZoneSpeedCapKmh { get; set; }
+        public int MaintenanceSpeedCapKmh { get; set; }
         public int LaneCapacityPenaltyBp { get; set; }
         public long DailyMaintenanceCostMinor { get; set; }
         public int RemainingDays { get; set; }
         public bool IsActive { get; set; }
 
-        public RoadWorksZone(
+        public CorridorMaintenanceCap(
             string zoneId,
             long roadSegmentId,
             int targetConditionBp = 10000,
             int repairRateBpPerDay = 450,
-            int workZoneSpeedCapKmh = 30,
+            int maintenanceSpeedCapKmh = 30,
             int laneCapacityPenaltyBp = 3500,
             long dailyMaintenanceCostMinor = 1_500_00L,
             int remainingDays = 10,
@@ -450,7 +475,7 @@ namespace Csm.Optimality.Core.TrafficControl
             RoadSegmentId = roadSegmentId;
             TargetConditionBp = Math.Clamp(targetConditionBp, 1000, 10000);
             RepairRateBpPerDay = Math.Clamp(repairRateBpPerDay, 50, 5000);
-            WorkZoneSpeedCapKmh = Math.Clamp(workZoneSpeedCapKmh, 10, 80);
+            MaintenanceSpeedCapKmh = Math.Clamp(maintenanceSpeedCapKmh, 10, 80);
             LaneCapacityPenaltyBp = Math.Clamp(laneCapacityPenaltyBp, 500, 8000);
             DailyMaintenanceCostMinor = Math.Max(0L, dailyMaintenanceCostMinor);
             RemainingDays = Math.Max(0, remainingDays);
@@ -458,14 +483,14 @@ namespace Csm.Optimality.Core.TrafficControl
         }
     }
 
-    public sealed class RoadWorksStepResult
+    public sealed class CorridorMaintenanceStepResult
     {
         public int ActiveZoneCount { get; }
         public int CompletedZoneCount { get; }
         public long TotalDailyCostMinor { get; }
         public int TotalConditionRepairedBp { get; }
 
-        public RoadWorksStepResult(
+        public CorridorMaintenanceStepResult(
             int activeZoneCount,
             int completedZoneCount,
             long totalDailyCostMinor,
@@ -479,20 +504,20 @@ namespace Csm.Optimality.Core.TrafficControl
     }
 
     /// <summary>
-    /// Central deterministic planner for Mod 5 (Signal &amp; Street Control): junction overrides,
-    /// Green Wave corridors, speed limits, toll gantries, and temporary road works maintenance zones.
+    /// Central deterministic planner for Mod 5 (Signal &amp; Street Control): Green Wave corridors,
+    /// TrafficNetwork speed limits, measured toll gantries, and Corridor Maintenance Speed Cap schedules.
     /// </summary>
     public sealed class TrafficControlPlanner
     {
         private readonly Dictionary<long, JunctionOverride> _junctionOverrides = new Dictionary<long, JunctionOverride>();
         private readonly Dictionary<long, RoadSpeedOverride> _speedOverrides = new Dictionary<long, RoadSpeedOverride>();
         private readonly Dictionary<string, TollGantry> _tollGantries = new Dictionary<string, TollGantry>(StringComparer.Ordinal);
-        private readonly Dictionary<string, RoadWorksZone> _roadWorksZones = new Dictionary<string, RoadWorksZone>(StringComparer.Ordinal);
+        private readonly Dictionary<string, CorridorMaintenanceCap> _maintenanceCaps = new Dictionary<string, CorridorMaintenanceCap>(StringComparer.Ordinal);
 
         public IReadOnlyDictionary<long, JunctionOverride> JunctionOverrides => _junctionOverrides;
         public IReadOnlyDictionary<long, RoadSpeedOverride> SpeedOverrides => _speedOverrides;
         public IReadOnlyDictionary<string, TollGantry> TollGantries => _tollGantries;
-        public IReadOnlyDictionary<string, RoadWorksZone> RoadWorksZones => _roadWorksZones;
+        public IReadOnlyDictionary<string, CorridorMaintenanceCap> MaintenanceCaps => _maintenanceCaps;
 
         public void SetJunctionOverride(JunctionOverride junctionOverride)
         {
@@ -501,6 +526,8 @@ namespace Csm.Optimality.Core.TrafficControl
         }
 
         public bool RemoveJunctionOverride(long junctionId) => _junctionOverrides.Remove(junctionId);
+
+        public void ClearJunctionOverrides() => _junctionOverrides.Clear();
 
         public void SetRoadSpeedOverride(RoadSpeedOverride speedOverride)
         {
@@ -518,13 +545,13 @@ namespace Csm.Optimality.Core.TrafficControl
 
         public bool RemoveTollGantry(string gantryId) => _tollGantries.Remove(gantryId);
 
-        public void AddOrUpdateRoadWorks(RoadWorksZone zone)
+        public void AddOrUpdateMaintenanceCap(CorridorMaintenanceCap cap)
         {
-            if (zone == null) throw new ArgumentNullException(nameof(zone));
-            _roadWorksZones[zone.ZoneId] = zone;
+            if (cap == null) throw new ArgumentNullException(nameof(cap));
+            _maintenanceCaps[cap.ZoneId] = cap;
         }
 
-        public bool RemoveRoadWorks(string zoneId) => _roadWorksZones.Remove(zoneId);
+        public bool RemoveMaintenanceCap(string zoneId) => _maintenanceCaps.Remove(zoneId);
 
         /// <summary>
         /// Applies a computed GreenWavePlan onto all junctions along the corridor as synchronized Light overrides.
@@ -557,7 +584,7 @@ namespace Csm.Optimality.Core.TrafficControl
 
         /// <summary>
         /// Computes effective integer road speed limit (km/h) accounting for custom speed overrides,
-        /// active Road Works caps, structural RoadConditionBp wear, and weather speed multipliers.
+        /// active Corridor Maintenance Speed Caps, structural RoadConditionBp wear, and weather speed multipliers.
         /// </summary>
         public int ComputeEffectiveSpeedLimitKmh(
             long roadSegmentId,
@@ -579,13 +606,13 @@ namespace Csm.Optimality.Core.TrafficControl
 
             int effective = (int)(((long)baseSpeed * conditionMultBp * weatherMultBp) / 100_000_000L);
 
-            // Apply active road works cap on this road segment
-            foreach (KeyValuePair<string, RoadWorksZone> kv in _roadWorksZones)
+            // Apply active corridor maintenance speed cap on this road segment
+            foreach (KeyValuePair<string, CorridorMaintenanceCap> kv in _maintenanceCaps)
             {
-                RoadWorksZone zone = kv.Value;
-                if (zone.IsActive && zone.RoadSegmentId == roadSegmentId && zone.WorkZoneSpeedCapKmh < effective)
+                CorridorMaintenanceCap cap = kv.Value;
+                if (cap.IsActive && cap.RoadSegmentId == roadSegmentId && cap.MaintenanceSpeedCapKmh < effective)
                 {
-                    effective = zone.WorkZoneSpeedCapKmh;
+                    effective = cap.MaintenanceSpeedCapKmh;
                 }
             }
 
@@ -593,14 +620,14 @@ namespace Csm.Optimality.Core.TrafficControl
         }
 
         /// <summary>
-        /// Advances all active Road Works zones by one day, repairing road ConditionBp up to TargetConditionBp
-        /// and deactivating completed zones.
+        /// Advances all active Corridor Maintenance Speed Cap zones by one day, repairing road ConditionBp up to
+        /// TargetConditionBp and lifting completed speed caps.
         /// </summary>
-        public RoadWorksStepResult StepRoadWorksDay(IDictionary<long, int> roadConditionsBySegment)
+        public CorridorMaintenanceStepResult StepMaintenanceDay(IDictionary<long, int> roadConditionsBySegment)
         {
             if (roadConditionsBySegment == null) throw new ArgumentNullException(nameof(roadConditionsBySegment));
 
-            var sortedZoneIds = new List<string>(_roadWorksZones.Keys);
+            var sortedZoneIds = new List<string>(_maintenanceCaps.Keys);
             sortedZoneIds.Sort(StringComparer.Ordinal);
 
             int activeCount = 0;
@@ -610,27 +637,27 @@ namespace Csm.Optimality.Core.TrafficControl
 
             for (int i = 0; i < sortedZoneIds.Count; i++)
             {
-                RoadWorksZone zone = _roadWorksZones[sortedZoneIds[i]];
-                if (!zone.IsActive) continue;
+                CorridorMaintenanceCap cap = _maintenanceCaps[sortedZoneIds[i]];
+                if (!cap.IsActive) continue;
 
                 activeCount++;
-                totalCost += zone.DailyMaintenanceCostMinor;
+                totalCost += cap.DailyMaintenanceCostMinor;
 
-                int currentCond = roadConditionsBySegment.TryGetValue(zone.RoadSegmentId, out int c) ? Math.Clamp(c, 0, 10000) : 5000;
-                int nextCond = Math.Min(zone.TargetConditionBp, currentCond + zone.RepairRateBpPerDay);
+                int currentCond = roadConditionsBySegment.TryGetValue(cap.RoadSegmentId, out int c) ? Math.Clamp(c, 0, 10000) : 5000;
+                int nextCond = Math.Min(cap.TargetConditionBp, currentCond + cap.RepairRateBpPerDay);
                 int delta = Math.Max(0, nextCond - currentCond);
-                roadConditionsBySegment[zone.RoadSegmentId] = nextCond;
+                roadConditionsBySegment[cap.RoadSegmentId] = nextCond;
                 totalRepaired += delta;
 
-                zone.RemainingDays = Math.Max(0, zone.RemainingDays - 1);
-                if (nextCond >= zone.TargetConditionBp || zone.RemainingDays == 0)
+                cap.RemainingDays = Math.Max(0, cap.RemainingDays - 1);
+                if (nextCond >= cap.TargetConditionBp || cap.RemainingDays == 0)
                 {
-                    zone.IsActive = false;
+                    cap.IsActive = false;
                     completedCount++;
                 }
             }
 
-            return new RoadWorksStepResult(activeCount, completedCount, totalCost, totalRepaired);
+            return new CorridorMaintenanceStepResult(activeCount, completedCount, totalCost, totalRepaired);
         }
 
         public KeyedSaveBlock SaveToBlock()
@@ -685,18 +712,18 @@ namespace Csm.Optimality.Core.TrafficControl
                 block.SetBool(p + "active", t.IsActive);
             }
 
-            var sortedZones = new List<string>(_roadWorksZones.Keys);
+            var sortedZones = new List<string>(_maintenanceCaps.Keys);
             sortedZones.Sort(StringComparer.Ordinal);
             block.SetInt32("traffic.w.count", sortedZones.Count);
             for (int i = 0; i < sortedZones.Count; i++)
             {
-                RoadWorksZone w = _roadWorksZones[sortedZones[i]];
+                CorridorMaintenanceCap w = _maintenanceCaps[sortedZones[i]];
                 string p = "traffic.w." + i.ToString(CultureInfo.InvariantCulture) + ".";
                 block.SetString(p + "id", w.ZoneId);
                 block.SetInt64(p + "road", w.RoadSegmentId);
                 block.SetInt32(p + "target", w.TargetConditionBp);
                 block.SetInt32(p + "rate", w.RepairRateBpPerDay);
-                block.SetInt32(p + "cap", w.WorkZoneSpeedCapKmh);
+                block.SetInt32(p + "cap", w.MaintenanceSpeedCapKmh);
                 block.SetInt32(p + "pen", w.LaneCapacityPenaltyBp);
                 block.SetInt64(p + "cost", w.DailyMaintenanceCostMinor);
                 block.SetInt32(p + "days", w.RemainingDays);
@@ -779,7 +806,7 @@ namespace Csm.Optimality.Core.TrafficControl
                 }
             }
 
-            _roadWorksZones.Clear();
+            _maintenanceCaps.Clear();
             if (block.TryGetInt32("traffic.w.count", out int wCount, mode) && wCount > 0)
             {
                 for (int i = 0; i < wCount; i++)
@@ -794,7 +821,7 @@ namespace Csm.Optimality.Core.TrafficControl
                     block.TryGetInt64(p + "cost", out long cost, mode);
                     block.TryGetInt32(p + "days", out int days, mode);
                     block.TryGetBool(p + "active", out bool active, mode);
-                    _roadWorksZones[id] = new RoadWorksZone(id, road, target, rate, cap, pen, cost, days, active);
+                    _maintenanceCaps[id] = new CorridorMaintenanceCap(id, road, target, rate, cap, pen, cost, days, active);
                 }
             }
         }

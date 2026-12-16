@@ -10,6 +10,9 @@ namespace Csm.Statecraft.Mod.HarmonyShims
     /// Guarded 2A soft-stacking Harmony postfixes for CSM: Statecraft.
     /// Every target method is verified against Assembly-CSharp.dll metadata, resolved with AccessTools.Method
     /// null guards, registered at Priority.Low, applies additive deltas only, and wraps its body in try/catch.
+    /// In Complement Mode (YieldFlatTaxMultipliers = true), flat policy tax/upkeep scaling yields to external
+    /// policy/budget overhauls while Central Bank yield-curve spreads, inflation, QE, Census voice, and
+    /// spatial lot-bound ordinances remain active.
     /// </summary>
     internal static class StatecraftPatches
     {
@@ -122,9 +125,12 @@ namespace Csm.Statecraft.Mod.HarmonyShims
                     return;
                 }
 
+                bool yieldFlatTax = mod.Settings.YieldFlatTaxMultipliers;
                 double baseTax = Math.Max(0.0, __instance.totalTaxRevenue);
-                double taxDelta = baseTax * (tick.TaxRevenueModifierBp / 10000.0);
-                double policyUpkeep = tick.MonthlyPolicyUpkeepMinor / 100.0;
+                double taxDelta = yieldFlatTax ? 0.0 : baseTax * (tick.TaxRevenueModifierBp / 10000.0);
+                double policyUpkeep = yieldFlatTax ? 0.0 : tick.MonthlyPolicyUpkeepMinor / 100.0;
+
+                // Central Bank sovereign bond spread always applies (unique monetary/credit yield-curve mechanic)
                 double bondSpreadMonthly = Math.Max(0.0, __instance.debtTotal) * (tick.BondInterestSpreadBp / 10000.0) / 12.0;
 
                 double expenseDelta = policyUpkeep + bondSpreadMonthly;

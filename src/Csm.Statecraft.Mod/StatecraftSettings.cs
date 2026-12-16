@@ -10,6 +10,8 @@ namespace Csm.Statecraft.Mod
     public sealed class StatecraftSettings
     {
         public bool EnablePolicyFiscalEffects = true;
+        public bool YieldFlatTaxMultipliers = false;
+        public bool HasExplicitYieldFlatTaxPreference = false;
         public bool EnableDemandAndMobilityEffects = true;
         public bool EnableUnrestAndStrikes = true;
         public bool EnableCensusPolicyDisplay = true;
