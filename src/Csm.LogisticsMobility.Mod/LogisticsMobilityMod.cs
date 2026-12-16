@@ -24,6 +24,7 @@ namespace Csm.LogisticsMobility.Mod
         public OutsideConnectionsEngine Outside { get; } = new OutsideConnectionsEngine();
         public NonMonetaryConstructionGate Gate { get; } = new NonMonetaryConstructionGate();
         public NativeBuildBarRegistrar BuildBar { get; } = new NativeBuildBarRegistrar();
+        public NativeServiceRegistrar Services { get; } = new NativeServiceRegistrar();
 
         public override void OnLoad()
         {
@@ -37,6 +38,7 @@ namespace Csm.LogisticsMobility.Mod
             Gate.Clear();
             if (Settings.EnableBuildBar)
             {
+                Services.TryRegister(Log);
                 BuildBar.TryRegister(Log);
             }
         }
