@@ -1,12 +1,13 @@
 using System;
 using Csm.Optimality.Shared;
 using HarmonyLib;
+
 namespace Csm.RealEconomy.Mod.HarmonyShims
 {
     /// <summary>
-    /// Guarded 2A soft-stacking Harmony postfix for CSM: Real Economy & Lifelines.
-    /// Applies net customs tariff revenue, guest worker payroll tax, export surplus,
-    /// import surcharges, and circular waste operating costs additively at Priority.Low.
+    /// Guarded 2A soft-stacking Harmony postfix for CSM: Anno/W&amp;R Logistics &amp; Ant-Hill Agents.
+    /// Applies net customs tariff revenue, export surplus, import landed costs, and lifeline costs
+    /// additively at Priority.Low.
     /// </summary>
     internal static class RealEconomyPatches
     {
@@ -20,6 +21,7 @@ namespace Csm.RealEconomy.Mod.HarmonyShims
                 nameof(Budget_CalculateMonthlyCashFlow_Postfix),
                 Priority.Low);
         }
+
         [HarmonyPriority(Priority.Low)]
         private static void Budget_CalculateMonthlyCashFlow_Postfix(Budget __instance, ref double __result)
         {
@@ -28,6 +30,7 @@ namespace Csm.RealEconomy.Mod.HarmonyShims
             {
                 return;
             }
+
             try
             {
                 double revenueDollars = mod.LatestMonthlyRevenueMinor / 100.0;
@@ -39,10 +42,12 @@ namespace Csm.RealEconomy.Mod.HarmonyShims
                     {
                         __instance.totalTaxRevenue += revenueDollars;
                     }
+
                     if (expenseDollars > 0.0)
                     {
                         __instance.totalExpenses += expenseDollars;
                     }
+
                     __instance.monthlyCashFlow += netDelta;
                     __result += netDelta;
                 }
