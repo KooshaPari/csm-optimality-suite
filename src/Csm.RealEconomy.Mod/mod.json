@@ -1,9 +1,9 @@
 {
   "id": "6d1a9e43c7b2458f9e20a4d8b3c17e54",
-  "title": "CSM: Real Economy & Lifelines",
-  "description": "6-good double-entry FIFO supply chain with +20%-+60% auto-import surcharges, Customs tariffs & foreign guest worker visas, convex congestion freight delays, seasonal utility lifelines, circular waste sorting, and Public Works condition maintenance.",
+  "title": "CSM: Anno/W&R Logistics & Ant-Hill Agents",
+  "description": "17-good 3-tier Anno/W&R physical supply chain anchored to real city lots, SplitMix64 terrain resource deposits, Distribution Offices, Border Customs, pooled HDRP 3D spline-routed freight/commuter/service agents, SGModDraw overlays, and Raycaster click inspection.",
   "author": "KooshaPari",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "workshopId": "",
   "visibility": "private",
   "dependencies": [],
