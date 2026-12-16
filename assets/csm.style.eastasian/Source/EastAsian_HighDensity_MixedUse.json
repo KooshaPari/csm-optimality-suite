@@ -1,0 +1,322 @@
+{
+  "name": "EastAsian_HighDensity_MixedUse",
+  "category": "building",
+  "values": [
+    {
+      "key": "family",
+      "value": "estate:MC:HighRise"
+    },
+    {
+      "key": "template",
+      "value": "0"
+    },
+    {
+      "key": "keepMaterial",
+      "value": "false"
+    },
+    {
+      "key": "albedo",
+      "value": "albedo.png"
+    },
+    {
+      "key": "normal",
+      "value": "normal.png"
+    },
+    {
+      "key": "mask",
+      "value": "mask.png"
+    },
+    {
+      "key": "tint",
+      "value": "tint.png"
+    },
+    {
+      "key": "copyAnchors",
+      "value": "false"
+    },
+    {
+      "key": "previewSlot",
+      "value": "building"
+    },
+    {
+      "key": "previewLayout",
+      "value": "corner"
+    },
+    {
+      "key": "previewFloors",
+      "value": "0"
+    },
+    {
+      "key": "s0_U",
+      "value": "Blocks.fbx > s0_U"
+    },
+    {
+      "key": "s0_U_LOD1",
+      "value": "Blocks.fbx > s0_U_LOD1"
+    },
+    {
+      "key": "s0_L",
+      "value": "Blocks.fbx > s0_L"
+    },
+    {
+      "key": "s0_L_LOD1",
+      "value": "Blocks.fbx > s0_L_LOD1"
+    },
+    {
+      "key": "s0_H",
+      "value": "Blocks.fbx > s0_H"
+    },
+    {
+      "key": "s0_H_LOD1",
+      "value": "Blocks.fbx > s0_H_LOD1"
+    },
+    {
+      "key": "s0_I",
+      "value": "Blocks.fbx > s0_I"
+    },
+    {
+      "key": "s0_I_LOD1",
+      "value": "Blocks.fbx > s0_I_LOD1"
+    },
+    {
+      "key": "s1_U",
+      "value": "Blocks.fbx > s1_U"
+    },
+    {
+      "key": "s1_U_LOD1",
+      "value": "Blocks.fbx > s1_U_LOD1"
+    },
+    {
+      "key": "s1_L",
+      "value": "Blocks.fbx > s1_L"
+    },
+    {
+      "key": "s1_L_LOD1",
+      "value": "Blocks.fbx > s1_L_LOD1"
+    },
+    {
+      "key": "s1_H",
+      "value": "Blocks.fbx > s1_H"
+    },
+    {
+      "key": "s1_H_LOD1",
+      "value": "Blocks.fbx > s1_H_LOD1"
+    },
+    {
+      "key": "s1_I",
+      "value": "Blocks.fbx > s1_I"
+    },
+    {
+      "key": "s1_I_LOD1",
+      "value": "Blocks.fbx > s1_I_LOD1"
+    },
+    {
+      "key": "s2_U",
+      "value": "Blocks.fbx > s2_U"
+    },
+    {
+      "key": "s2_U_LOD1",
+      "value": "Blocks.fbx > s2_U_LOD1"
+    },
+    {
+      "key": "s2_L",
+      "value": "Blocks.fbx > s2_L"
+    },
+    {
+      "key": "s2_L_LOD1",
+      "value": "Blocks.fbx > s2_L_LOD1"
+    },
+    {
+      "key": "s2_H",
+      "value": "Blocks.fbx > s2_H"
+    },
+    {
+      "key": "s2_H_LOD1",
+      "value": "Blocks.fbx > s2_H_LOD1"
+    },
+    {
+      "key": "s2_I",
+      "value": "Blocks.fbx > s2_I"
+    },
+    {
+      "key": "s2_I_LOD1",
+      "value": "Blocks.fbx > s2_I_LOD1"
+    },
+    {
+      "key": "s3_U",
+      "value": "Blocks.fbx > s3_U"
+    },
+    {
+      "key": "s3_U_LOD1",
+      "value": "Blocks.fbx > s3_U_LOD1"
+    },
+    {
+      "key": "s3_L",
+      "value": "Blocks.fbx > s3_L"
+    },
+    {
+      "key": "s3_L_LOD1",
+      "value": "Blocks.fbx > s3_L_LOD1"
+    },
+    {
+      "key": "s3_H",
+      "value": "Blocks.fbx > s3_H"
+    },
+    {
+      "key": "s3_H_LOD1",
+      "value": "Blocks.fbx > s3_H_LOD1"
+    },
+    {
+      "key": "s3_I",
+      "value": "Blocks.fbx > s3_I"
+    },
+    {
+      "key": "s3_I_LOD1",
+      "value": "Blocks.fbx > s3_I_LOD1"
+    },
+    {
+      "key": "s4_U",
+      "value": "Blocks.fbx > s4_U"
+    },
+    {
+      "key": "s4_U_LOD1",
+      "value": "Blocks.fbx > s4_U_LOD1"
+    },
+    {
+      "key": "s4_L",
+      "value": "Blocks.fbx > s4_L"
+    },
+    {
+      "key": "s4_L_LOD1",
+      "value": "Blocks.fbx > s4_L_LOD1"
+    },
+    {
+      "key": "s4_H",
+      "value": "Blocks.fbx > s4_H"
+    },
+    {
+      "key": "s4_H_LOD1",
+      "value": "Blocks.fbx > s4_H_LOD1"
+    },
+    {
+      "key": "s4_I",
+      "value": "Blocks.fbx > s4_I"
+    },
+    {
+      "key": "s4_I_LOD1",
+      "value": "Blocks.fbx > s4_I_LOD1"
+    },
+    {
+      "key": "s5_U",
+      "value": "Blocks.fbx > s5_U"
+    },
+    {
+      "key": "s5_U_LOD1",
+      "value": "Blocks.fbx > s5_U_LOD1"
+    },
+    {
+      "key": "s5_L",
+      "value": "Blocks.fbx > s5_L"
+    },
+    {
+      "key": "s5_L_LOD1",
+      "value": "Blocks.fbx > s5_L_LOD1"
+    },
+    {
+      "key": "s5_H",
+      "value": "Blocks.fbx > s5_H"
+    },
+    {
+      "key": "s5_H_LOD1",
+      "value": "Blocks.fbx > s5_H_LOD1"
+    },
+    {
+      "key": "s5_I",
+      "value": "Blocks.fbx > s5_I"
+    },
+    {
+      "key": "s5_I_LOD1",
+      "value": "Blocks.fbx > s5_I_LOD1"
+    },
+    {
+      "key": "s6_U",
+      "value": "Blocks.fbx > s6_U"
+    },
+    {
+      "key": "s6_U_LOD1",
+      "value": "Blocks.fbx > s6_U_LOD1"
+    },
+    {
+      "key": "s6_L",
+      "value": "Blocks.fbx > s6_L"
+    },
+    {
+      "key": "s6_L_LOD1",
+      "value": "Blocks.fbx > s6_L_LOD1"
+    },
+    {
+      "key": "s6_H",
+      "value": "Blocks.fbx > s6_H"
+    },
+    {
+      "key": "s6_H_LOD1",
+      "value": "Blocks.fbx > s6_H_LOD1"
+    },
+    {
+      "key": "s6_I",
+      "value": "Blocks.fbx > s6_I"
+    },
+    {
+      "key": "s6_I_LOD1",
+      "value": "Blocks.fbx > s6_I_LOD1"
+    },
+    {
+      "key": "s6_O",
+      "value": "Blocks.fbx > s6_O"
+    },
+    {
+      "key": "s6_O_LOD1",
+      "value": "Blocks.fbx > s6_O_LOD1"
+    },
+    {
+      "key": "s7_U",
+      "value": "Blocks.fbx > s7_U"
+    },
+    {
+      "key": "s7_U_LOD1",
+      "value": "Blocks.fbx > s7_U_LOD1"
+    },
+    {
+      "key": "s7_L",
+      "value": "Blocks.fbx > s7_L"
+    },
+    {
+      "key": "s7_L_LOD1",
+      "value": "Blocks.fbx > s7_L_LOD1"
+    },
+    {
+      "key": "s7_H",
+      "value": "Blocks.fbx > s7_H"
+    },
+    {
+      "key": "s7_H_LOD1",
+      "value": "Blocks.fbx > s7_H_LOD1"
+    },
+    {
+      "key": "s7_I",
+      "value": "Blocks.fbx > s7_I"
+    },
+    {
+      "key": "s7_I_LOD1",
+      "value": "Blocks.fbx > s7_I_LOD1"
+    },
+    {
+      "key": "s7_O",
+      "value": "Blocks.fbx > s7_O"
+    },
+    {
+      "key": "s7_O_LOD1",
+      "value": "Blocks.fbx > s7_O_LOD1"
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-    Transactionally deploys all 11 owned CSM Optimality Suite mods (6 code mods + 5 clean-room asset packs totaling 34 props)
+    Transactionally deploys all 14 owned CSM Optimality Suite mods (6 code mods + 5 clean-room asset packs totaling 34 props + 3 procedural growable building styles)
     into Citystate Metropolis\Mods with pre-swap backup, forbidden-DLL hygiene enforcement, SHA-256 manifest
     (.deploy-manifest.json), and -Rollback support. Never modifies Mods\disabled.txt or any Workshop / third-party mods.
 #>
@@ -84,6 +84,11 @@ $assetPacks = @(
     "csm.pack.eastasia",
     "csm.pack.defense"
 )
+$buildingStyles = @(
+    "csm.style.american",
+    "csm.style.european",
+    "csm.style.eastasian"
+)
 $forbiddenDllPatterns = @("0Harmony.dll", "Newtonsoft.Json.dll", "Assembly-CSharp*.dll", "UnityEngine*.dll", "Unity.*.dll", "MemoryPack.dll")
 $allModFolders = @(
     "csm.statecraft",
@@ -96,9 +101,12 @@ $allModFolders = @(
     "csm.pack.northamerica",
     "csm.pack.europe",
     "csm.pack.eastasia",
-    "csm.pack.defense"
+    "csm.pack.defense",
+    "csm.style.american",
+    "csm.style.european",
+    "csm.style.eastasian"
 )
-Write-Host "=== STAGING ALL $($allModFolders.Count) OWNED MODS (6 CODE + 5 ASSET PACKS) ==="
+Write-Host "=== STAGING ALL $($allModFolders.Count) OWNED MODS (6 CODE + 5 ASSET PACKS + 3 BUILDING STYLES) ==="
 try {
     foreach ($spec in $codeMods) {
         $binDir = Join-Path $repoRoot ("src\" + $spec.Project + "\bin\Release\netstandard2.1")
@@ -128,15 +136,15 @@ try {
             Copy-Item -LiteralPath $dataSrc -Destination $dataDst -Force
         }
     }
-    # Stage Mod 7 Asset Packs A-E (34 clean-room props total)
-    foreach ($packFolder in $assetPacks) {
+    # Stage Mod 7 Asset Packs A-E (34 clean-room props) + 3 Procedural Building Styles
+    foreach ($packFolder in ($assetPacks + $buildingStyles)) {
         $packSrc = Join-Path $repoRoot ("assets\" + $packFolder)
         $packStage = Join-Path $stagingRoot $packFolder
         if (!(Test-Path -LiteralPath $packSrc -PathType Container)) { throw "Missing Mod 7 assets folder: $packSrc" }
         New-Item -ItemType Directory -Force -Path $packStage | Out-Null
         Get-ChildItem -LiteralPath $packSrc -Recurse -File | ForEach-Object {
             $rel = $_.FullName.Substring($packSrc.Length).TrimStart('\')
-            if ($rel -like "Source\Scripts\*" -or $rel -like "scripts\*" -or $_.Name -like "generate_pack_*.py" -or $_.Name -eq "build-report.json" -or $rel -like "*__pycache__*") { return }
+            if ($rel -like "Source\Scripts\*" -or $rel -like "scripts\*" -or $_.Extension -eq ".py" -or $_.Name -eq "build-report.json" -or $rel -like "*__pycache__*") { return }
             $dst = Join-Path $packStage $rel
             New-Item -ItemType Directory -Force -Path (Split-Path -Parent $dst) | Out-Null
             Copy-Item -LiteralPath $_.FullName -Destination $dst -Force

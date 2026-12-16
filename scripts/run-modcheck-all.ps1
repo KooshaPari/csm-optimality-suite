@@ -17,7 +17,10 @@ param(
         "csm.pack.northamerica",
         "csm.pack.europe",
         "csm.pack.eastasia",
-        "csm.pack.defense"
+        "csm.pack.defense",
+        "csm.style.american",
+        "csm.style.european",
+        "csm.style.eastasian"
     ),
     [string]$ModsRoot = (Join-Path $env:USERPROFILE "AppData\LocalLow\Andy Sztark\Citystate Metropolis\Mods"),
     [string]$OutDir = "C:\Users\koosh\CodeProjects\temp\csm-modcheck-verify",
