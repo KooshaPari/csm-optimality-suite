@@ -3,6 +3,7 @@ using System.IO;
 using Csm.LogisticsMobility.Mod.NativeUI;
 using Csm.Optimality.Core.Logistics;
 using Csm.Optimality.Core.Persistence;
+using Csm.Optimality.Shared;
 
 namespace Csm.LogisticsMobility.Mod
 {
@@ -25,10 +26,19 @@ namespace Csm.LogisticsMobility.Mod
         public NonMonetaryConstructionGate Gate { get; } = new NonMonetaryConstructionGate();
         public NativeBuildBarRegistrar BuildBar { get; } = new NativeBuildBarRegistrar();
         public NativeServiceRegistrar Services { get; } = new NativeServiceRegistrar();
+        public SafeHarmony? SafeHarmony { get; private set; }
 
         public override void OnLoad()
         {
             Instance = this;
+            SafeHarmony = new SafeHarmony(this);
+            SafeHarmony.PatchPostfix(
+                typeof(Overlays),
+                "GetBuildingBar",
+                NativeOverlaysRegistrar.TargetParameterTypes(),
+                typeof(NativeOverlaysRegistrar),
+                nameof(NativeOverlaysRegistrar.GetBuildingBar_Postfix));
+            Log(SafeHarmony.GetSummaryLine());
             Log($"{DisplayTitle} loaded.");
         }
 
