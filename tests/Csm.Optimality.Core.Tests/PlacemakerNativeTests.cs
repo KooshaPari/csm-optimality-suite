@@ -225,7 +225,13 @@ namespace Csm.Optimality.Core.Tests
             Assert.Single(assigned);
             Assert.Equal(1, assigned[0].LotId);
             Assert.Equal("EastAsian_HighDensity_Tower", assigned[0].BuildingStyleId);
-            Assert.Equal(assigned[0], engine.EvaluateBatchStyleRule(rule, lots)[0]);
+            var repeat = engine.EvaluateBatchStyleRule(rule, lots)[0];
+            Assert.Equal(assigned[0].LotId, repeat.LotId);
+            Assert.Equal(assigned[0].BuildingStyleId, repeat.BuildingStyleId);
+            Assert.Equal(assigned[0].ColorPaletteIndex, repeat.ColorPaletteIndex);
+            Assert.Equal(assigned[0].ColorSwatchIndex, repeat.ColorSwatchIndex);
+            Assert.Equal(assigned[0].MinFloors, repeat.MinFloors);
+            Assert.Equal(assigned[0].MaxFloors, repeat.MaxFloors);
 
             // Gate: below Tier 3 caps at 8 floors; Tier 3 -> 12, Tier 4 -> 18, Tier 5 -> 60.
             Assert.True(PlacemakerRgbaBuffer.IsFloorCountAllowedByMaturity(8, 0));

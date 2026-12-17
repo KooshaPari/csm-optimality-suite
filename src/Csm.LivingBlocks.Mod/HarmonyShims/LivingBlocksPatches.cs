@@ -40,10 +40,10 @@ namespace Csm.LivingBlocks.Mod.HarmonyShims
                 nameof(Census_ShowLotData_Postfix),
                 Priority.Low);
 
-            RegisterTurnOffOverlaysPrefix(mod);
+            RegisterTurnOffOverlaysPrefix(mod, safe);
         }
 
-        private static void RegisterTurnOffOverlaysPrefix(SGCodeMod mod)
+        private static void RegisterTurnOffOverlaysPrefix(SGCodeMod mod, SafeHarmony safe)
         {
             try
             {
@@ -59,7 +59,7 @@ namespace Csm.LivingBlocks.Mod.HarmonyShims
             }
             catch (Exception ex)
             {
-                mod.SafeHarmony?.ThrottledLogError("Overlays.TurnOffAllOverlays prefix", ex);
+                safe.ThrottledLogError("Overlays.TurnOffAllOverlays prefix", ex);
             }
         }
 

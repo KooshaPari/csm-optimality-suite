@@ -155,19 +155,21 @@ namespace Csm.Optimality.Core.Placemaker
                 return new Rgba32(168, 92, 224, tier);
             }
 
-            if (id.IndexOf("euro", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                id.IndexOf("haussmann", StringComparison.OrdinalIgnoreCase) >= 0 ||
-                id.IndexOf("brick", StringComparison.OrdinalIgnoreCase) >= 0)
-            {
-                return new Rgba32(236, 176, 72, tier);
-            }
-
+            // American styles must be checked before the generic European "brick" substring:
+            // e.g. American_5over1_Brick contains "brick" but is American teal, not European amber.
             if (id.IndexOf("american", StringComparison.OrdinalIgnoreCase) >= 0 ||
                 id.IndexOf("suburban", StringComparison.OrdinalIgnoreCase) >= 0 ||
                 id.IndexOf("brick_5", StringComparison.OrdinalIgnoreCase) >= 0 ||
                 id.IndexOf("5over1", StringComparison.OrdinalIgnoreCase) >= 0)
             {
                 return new Rgba32(64, 188, 208, tier);
+            }
+
+            if (id.IndexOf("euro", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                id.IndexOf("haussmann", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                id.IndexOf("brick", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                return new Rgba32(236, 176, 72, tier);
             }
 
             if (id.IndexOf("maturity", StringComparison.OrdinalIgnoreCase) >= 0 ||
@@ -258,15 +260,16 @@ namespace Csm.Optimality.Core.Placemaker
         /// </summary>
         public static bool IsFloorCountAllowedByMaturity(int requestedFloors, int maturityTier)
         {
-            int floors = ClampInt(requestedFloors, 0, 60);
-            if (floors <= 8)
+            // Do not clamp an over-cap request into the allowed range: 61 floors must be
+            // rejected rather than silently accepted as the 60-floor Tier-5 maximum.
+            if (requestedFloors < 0)
             {
                 return true;
             }
 
             int tier = ClampInt(maturityTier, 0, 5);
             int cap = tier >= 5 ? 60 : tier == 4 ? 18 : tier == 3 ? 12 : 8;
-            return floors <= cap;
+            return requestedFloors <= cap;
         }
 
         private static Rgba32 Lerp(Rgba32 a, Rgba32 b, byte k)
