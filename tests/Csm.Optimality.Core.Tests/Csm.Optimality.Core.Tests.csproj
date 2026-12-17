@@ -19,4 +19,8 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\Csm.Optimality.Core\Csm.Optimality.Core.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\src\Csm.LogisticsMobility.Mod\Construction\NonMonetaryConstructionGateBridge.cs" Link="NonMonetaryConstructionGateBridge.cs" />
+  </ItemGroup>
 </Project>

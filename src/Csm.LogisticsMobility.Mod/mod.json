@@ -1,0 +1,11 @@
+{
+  "id": "a4f19c2e7b835d06c1e94f72a8d35b61",
+  "title": "CSM: Logistics & Mobility (DLC 1)",
+  "description": "DLC 1 fused module: native build-bar placement for outside connections, resource and logistics buildings (service slots 17-26), and the Outside Connections + non-monetary construction gate core. Coding-stage build only.",
+  "author": "KooshaPari",
+  "version": "0.1.0",
+  "workshopId": "",
+  "visibility": "private",
+  "dependencies": [],
+  "visibilityChanged": false
+}
