@@ -1,0 +1,11 @@
+{
+  "id": "c8d4e91f2a604b389e7c5d10f3a84b27",
+  "title": "CSM: Statecraft, Central Bank & Civic Pulse (DLC 2)",
+  "description": "DLC 2 fused module: native build-bar Civic buildings (slots 27-29), terrain-draped approval/unrest heatmap and 3D building bar overlay, Census/BudgetUI/News/Fireworks native inspector integration, diegetic Smoke/VPIGPropManager rallies and festivals, Sun._.hour seasonal curves, and loopback 127.0.0.1:18642 JSON-RPC 2.0 /mcp bridge.",
+  "author": "KooshaPari",
+  "version": "0.1.0",
+  "workshopId": "",
+  "visibility": "private",
+  "dependencies": [],
+  "visibilityChanged": false
+}
