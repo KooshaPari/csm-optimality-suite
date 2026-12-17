@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Csm.LivingBlocks.Mod.HarmonyShims;
+using Csm.LivingBlocks.Mod.NativeUI;
 using Csm.LivingBlocks.Mod.UI;
 using Csm.Optimality.Core.Determinism;
 using Csm.Optimality.Core.LivingBlocks;
@@ -79,6 +80,8 @@ namespace Csm.LivingBlocks.Mod
         private readonly List<IntPoint2> _draftPolygon = new List<IntPoint2>();
         private SGModKey? _rebindableKey;
         private LivingBlocksUI? _ui;
+        private readonly NativeZoningRegistrar _nativeZoning = new NativeZoningRegistrar();
+        private NativeZoningAction[]? _nativeStyleActions;
         private SGModDraw? _overlayDraw;
         private GameObject? _runnerHost;
         private LivingBlocksSceneRunner? _runner;
@@ -99,7 +102,8 @@ namespace Csm.LivingBlocks.Mod
             StampRotationDeg = IntMath.NormalizeDegrees(Settings.DefaultStampRotationDeg);
 
             SafeHarmony = new SafeHarmony(this);
-            LivingBlocksPatches.RegisterAll(SafeHarmony);
+            LivingBlocksPatches.RegisterAll(this, SafeHarmony);
+            NativeZoningRegistrar.Bind(HandleNativeZoningAction, msg => Log(msg));
             Playset = PlaysetDetector.Detect();
 
             _rebindableKey = SGModAPI.RegisterKey(this, "placemaker_toggle", "District Placemaker & Platter Window", KeyCode.None);
@@ -144,6 +148,23 @@ namespace Csm.LivingBlocks.Mod
                 new Color(0.94f, 0.88f, 0.44f, 1f),
                 out _generatedIconTexture);
             SGModAPI.AddToolButton(icon, $"{ModTitle} (Ctrl+Shift+3)", ToggleWindow);
+
+            // DLC 3 native InfoView 'CsmDistrictStyle' (Indicator 102) + native zoning bar.
+            // Each registration is defensive: missing game members degrade gracefully.
+            DistrictOverlayRegistrar.ClearAllScoresAndScene();
+            DistrictOverlayRegistrar.TryRegisterOverlayButton(msg => Log(msg));
+            try
+            {
+                _nativeZoning.TryRegister();
+            }
+            catch (Exception ex)
+            {
+                LogWarning($"[Placemaker] Native zoning bar registration skipped: {ex.Message}");
+            }
+
+            int styleCount = DiscoverBuildingStyleIds().Count;
+            _nativeStyleActions = styleCount > 0 ? new NativeZoningAction[styleCount] : null;
+            RefreshDistrictStyleOverlay();
         }
 
         public override void OnLoadData(string folder)
@@ -194,6 +215,9 @@ namespace Csm.LivingBlocks.Mod
         public override void OnSceneUnloading()
         {
             CrossModBus.ClearCityLivingBlocks();
+            DistrictOverlayRegistrar.ClearAllScoresAndScene();
+            DistrictOverlayRegistrar.DisposeTextures();
+            NativeZoningRegistrar.Unbind();
             DisposeSceneResources();
         }
 
@@ -876,6 +900,125 @@ namespace Csm.LivingBlocks.Mod
             }
         }
 
+        /// <summary>
+        /// Handles native zoning toolbar clicks. Every action delegates to existing public mod
+        /// operations so the native bar and the Ctrl+Shift+3 inspector stay in tandem.
+        /// </summary>
+        private void HandleNativeZoningAction(NativeZoningAction action)
+        {
+            switch (action)
+            {
+                case NativeZoningAction.DistrictPolygonBrush:
+                    StartDistrictPainting();
+                    break;
+                case NativeZoningAction.StampBlockPlatter:
+                    if (LatestStampPreview != null)
+                    {
+                        CommitLatestStamp(out _);
+                    }
+                    else
+                    {
+                        SGModAPI.Notify("[Placemaker] Capture a platter first (Ctrl+Shift+3, tab 2).", 4f);
+                    }
+                    break;
+                case NativeZoningAction.RotatePlatter15:
+                    StampRotationDeg = IntMath.NormalizeDegrees(StampRotationDeg + 15);
+                    Settings.DefaultStampRotationDeg = StampRotationDeg;
+                    SGModSettings.Save(this, Settings);
+                    SGModAPI.Notify($"[Placemaker] Stamp rotation = {StampRotationDeg} deg.", 3f);
+                    break;
+                case NativeZoningAction.StyleAmerican:
+                case NativeZoningAction.StyleEuropean:
+                case NativeZoningAction.StyleEastAsian:
+                case NativeZoningAction.StyleMaturityGate:
+                    ApplyQuickBatchStyle(action);
+                    break;
+            }
+        }
+
+        private void ApplyQuickBatchStyle(NativeZoningAction action)
+        {
+            string styleId = action switch
+            {
+                NativeZoningAction.StyleAmerican => "American_5over1_Brick",
+                NativeZoningAction.StyleEuropean => "European_Haussmann_Perimeter",
+                NativeZoningAction.StyleEastAsian => "EastAsian_HighDensity_Tower",
+                NativeZoningAction.StyleMaturityGate => "MaturityGate_Balanced",
+                _ => string.Empty,
+            };
+
+            var rule = new NeighborhoodStyleRule(
+                ruleId: $"native_{action}",
+                name: action.ToString(),
+                buildingStyleId: styleId,
+                colorPaletteIndex: 2,
+                colorSwatchIndex: -1,
+                minFloors: 1,
+                maxFloors: Settings.EnableMaturityStyleGate ? (byte)8 : (byte)20,
+                applyToLowWealth: true,
+                applyToMidWealth: true,
+                applyToHighWealth: true,
+                applyToResidential: true,
+                applyToCommercial: true,
+                applyToOffice: false,
+                applyToIndustrial: false,
+                districtPolygon: _draftPolygon.Count >= 3 ? _draftPolygon : Array.Empty<IntPoint2>());
+            ApplyBatchStyleRule(rule, savePersistentRule: false, out _, out _);
+            RefreshDistrictStyleOverlay();
+        }
+
+        /// <summary>
+        /// Rebuilds the DLC 3 native 256x256 District Style / Maturity heatmap from live lots
+        /// using the shared pure-core encoder. Cooked only on city-ready, monthly tick, style
+        /// paint, and district preview changes, never per frame.
+        /// </summary>
+        private void RefreshDistrictStyleOverlay()
+        {
+            try
+            {
+                LotUnit[]? lots = LotManager.lots;
+                if (lots == null || lots.Length == 0)
+                {
+                    return;
+                }
+
+                DistrictOverlayRegistrar.CacheLotIds(lots);
+                var styleIds = new List<string>(lots.Length);
+                var tiers = new List<int>(lots.Length);
+                DistrictMaturitySummary summary = RefreshDistrictMaturitySummary(_draftPolygon);
+                int tier = (summary.AverageTierHundredths + 50) / 100;
+                int tierBp = IntMath.Clamp(tier * 2000, 0, 10000);
+
+                int count = LotsLimit(lots);
+                for (int i = 0; i < count; i++)
+                {
+                    LotUnit? lu = lots[i];
+                    string style = lu != null && lu.data != null && !string.IsNullOrEmpty(lu.data.buildingSetID)
+                        ? lu.data.buildingSetID
+                        : ActivePreset.BuildingStyleTag;
+                    styleIds.Add(style ?? string.Empty);
+                    tiers.Add(tierBp);
+                }
+
+                float worldSize = MapInfo.WidthMeters > 1f ? MapInfo.WidthMeters : (SG.WORLD_SIZE > 1f ? SG.WORLD_SIZE : 4096f);
+                DistrictOverlayRegistrar.UpdateHeatmap(lots, styleIds, tiers, worldSize);
+            }
+            catch (Exception ex)
+            {
+                SafeHarmony?.ThrottledLogError("DistrictOverlay.Refresh", ex);
+            }
+        }
+
+        private static int LotsLimit(LotUnit[] lots)
+        {
+            int limit = lots.Length;
+            if (LotManager._ != null && LotManager._.nextAvailableIndex > 0 && LotManager._.nextAvailableIndex < limit)
+            {
+                limit = LotManager._.nextAvailableIndex;
+            }
+            return limit;
+        }
+
         internal void OnFrameUpdate()
         {
             bool combo = ModUiHelpers.IsCtrlShiftHotkeyDown(KeyCode.Alpha3);
@@ -932,6 +1075,7 @@ namespace Csm.LivingBlocks.Mod
                 ExtendedCityTelemetry telemetry = CityMacroCollector.Collect();
                 State.LastMonthIndex = telemetry.TotalMonths;
                 RefreshDistrictMaturitySummary(_draftPolygon);
+                RefreshDistrictStyleOverlay();
                 _ui?.RefreshIfOpen();
             }
             catch (Exception ex)
@@ -1530,6 +1674,9 @@ namespace Csm.LivingBlocks.Mod
                 UnityEngine.Object.Destroy(_generatedIconTexture);
                 _generatedIconTexture = null;
             }
+
+            _nativeZoning.Unregister();
+            _nativeStyleActions = null;
         }
     }
 
