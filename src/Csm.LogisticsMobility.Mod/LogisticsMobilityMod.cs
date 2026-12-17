@@ -1,9 +1,10 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using Csm.LogisticsMobility.Mod.Construction;
 using Csm.LogisticsMobility.Mod.HarmonyShims;
 using Csm.LogisticsMobility.Mod.NativeUI;
+using Csm.Optimality.Core.Eras;
 using Csm.Optimality.Core.Logistics;
 using Csm.Optimality.Core.Persistence;
 using Csm.Optimality.Shared;
@@ -24,6 +25,8 @@ namespace Csm.LogisticsMobility.Mod
         public static LogisticsMobilityMod? Instance { get; private set; }
 
         public LogisticsMobilitySettings Settings { get; private set; } = new LogisticsMobilitySettings();
+        /// <summary>Current effective era for DLC 1 (Outside Connections gate + era recipes).</summary>
+        public EraId CurrentEra { get; private set; } = EraId.Era4_Contemporary;
         public OutsideConnectionsEngine Outside { get; } = new OutsideConnectionsEngine();
         public NonMonetaryConstructionGate Gate { get; } = new NonMonetaryConstructionGate();
         public NonMonetaryConstructionGateBridge GateBridge { get; }
@@ -44,6 +47,7 @@ namespace Csm.LogisticsMobility.Mod
         {
             Instance = this;
             Settings = SGModSettings.Load<LogisticsMobilitySettings>(this) ?? new LogisticsMobilitySettings();
+            RefreshEraState();
             SyncGateSettings();
 
             SafeHarmony = new SafeHarmony(this);
@@ -100,6 +104,18 @@ namespace Csm.LogisticsMobility.Mod
                 BuildBar.TryRegister(Log);
             }
             NativeOverlaysRegistrar.TryRegisterOverlayButton(Log);
+            RefreshEraState();
+        }
+
+        /// <summary>
+        /// ADV-4: clean scene-unload lifecycle. Disposes the 256x256 TerrainBlobOverlay Texture2D via
+        /// ClearScores() and resets the stale overlay-button flag so city reloads never leak textures
+        /// or leave _buttonRegistered set when Overlays._ is rebuilt.
+        /// </summary>
+        public override void OnSceneUnloading()
+        {
+            NativeOverlaysRegistrar.ClearScores();
+            NativeOverlaysRegistrar.ResetButtonRegistration();
         }
 
         public override void OnSettingsUI(SGModSettingsUI ui)
@@ -137,6 +153,63 @@ namespace Csm.LogisticsMobility.Mod
                     Settings.EnableBuildBar = v;
                     SGModSettings.Save(this, Settings);
                 });
+
+            ui.AddHeader("Era Progression (DLC 1 Outside Connections & Construction)");
+            ui.AddToggle(
+                "Enable Era Progression (off = legacy Era4 behavior for existing saves)",
+                Settings.EnableErasProgression,
+                v =>
+                {
+                    Settings.EnableErasProgression = v;
+                    RefreshEraState();
+                    ApplyEraOutsideGate();
+                    SGModSettings.Save(this, Settings);
+                });
+            ui.AddSlider(
+                "Starting Era (0=Encampment, 1=Medieval, 2=EarlyIndustrial, 3=Mid20th, 4=Contemporary)",
+                0f, 4f, Settings.StartingEra,
+                v =>
+                {
+                    Settings.StartingEra = Math.Clamp((int)v, 0, 4);
+                    RefreshEraState();
+                    ApplyEraOutsideGate();
+                    SGModSettings.Save(this, Settings);
+                },
+                wholeNumbers: true);
+            ui.AddText($"Current Era: {CurrentEra}  |  Allowed Outside Modes: {GetAllowedOutsideModeSummary()}");
+        }
+
+        private void RefreshEraState()
+        {
+            CurrentEra = EraProgressionEngine.ResolveStartingEra(
+                Settings.EnableErasProgression, Settings.StartingEra);
+        }
+
+        /// <summary>
+        /// Applies the era Outside Connections mode filter: when eras are enabled, disables any live POI
+        /// whose mode is not unlocked in the current era. When disabled, all modes remain untouched so
+        /// existing saves behave identically.
+        /// </summary>
+        private void ApplyEraOutsideGate()
+        {
+            if (!Settings.EnableErasProgression)
+            {
+                return;
+            }
+
+            foreach (OutsideConnectionPoi poi in Outside.Pois.Values)
+            {
+                if (!EraProgressionEngine.IsOutsideModeAllowed(CurrentEra, poi.Mode))
+                {
+                    Outside.SetPoiEnabled(poi.PoiId, false);
+                }
+            }
+        }
+
+        private string GetAllowedOutsideModeSummary()
+        {
+            IReadOnlyList<OutsideConnectionMode> modes = EraProgressionEngine.GetAllowedOutsideModes(CurrentEra);
+            return string.Join(", ", modes);
         }
 
         private void SyncGateSettings()
@@ -268,6 +341,8 @@ namespace Csm.LogisticsMobility.Mod
 
                 GateBridge.RebuildDeferredIndex();
                 SyncGateSettings();
+                RefreshEraState();
+                ApplyEraOutsideGate();
             }
             catch (Exception ex)
             {

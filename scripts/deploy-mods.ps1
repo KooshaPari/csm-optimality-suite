@@ -1,4 +1,4 @@
-﻿<#
+<#
 .SYNOPSIS
     Transactionally deploys all 11 active owned CSM Optimality Suite mods (3 code mods + 8 clean-room asset/style packs)
     into Citystate Metropolis\Mods with pre-swap backup, forbidden-DLL hygiene enforcement, SHA-256 manifest
@@ -144,6 +144,22 @@ try {
             Copy-Item -LiteralPath $dataSrc -Destination $dataDst -Force
         }
     }
+    # ADV-6a: assert byte-for-byte SHA-256 identity of shared helper DLLs across all 3 staged code mods
+    # BEFORE any live swap. A mismatch means one mod carries a divergent Core/Shared and must abort.
+    Write-Host "=== VERIFYING SHARED DLL SHA-256 PARITY ACROSS 3 CODE MODS ==="
+    $coreHashRef = $null
+    $sharedHashRef = $null
+    foreach ($spec in $codeMods) {
+        $stageDir = Join-Path $stagingRoot $spec.Folder
+        $coreHash = (Get-FileHash -LiteralPath (Join-Path $stageDir "lib\Csm.Optimality.Core.dll") -Algorithm SHA256).Hash
+        $sharedHash = (Get-FileHash -LiteralPath (Join-Path $stageDir "lib\Csm.Optimality.Shared.dll") -Algorithm SHA256).Hash
+        if ($null -eq $coreHashRef) { $coreHashRef = $coreHash; $sharedHashRef = $sharedHash }
+        if ($coreHash -ne $coreHashRef -or $sharedHash -ne $sharedHashRef) {
+            throw "PARITY FAILURE: $($spec.Folder) has divergent Csm.Optimality.Core.dll or Csm.Optimality.Shared.dll SHA-256 (core=$coreHash want=$coreHashRef; shared=$sharedHash want=$sharedHashRef)"
+        }
+    }
+    Write-Host "  PARITY OK: all 3 code mods share identical Core ($coreHashRef) and Shared ($sharedHashRef)."
+
     # Stage 5 Asset Packs (34 clean-room props) + 3 Procedural Building Styles
     foreach ($packFolder in ($assetPacks + $buildingStyles)) {
         $packSrc = Join-Path $repoRoot ("assets\" + $packFolder)
@@ -180,12 +196,15 @@ try {
         }
     }
     # Retire superseded floating-panel mods; back them up before removal.
+    # ADV-6b: record each retired folder that existed so a mid-swap failure can restore it.
     # Mods\civis.metropolis is deliberately excluded from retirement (dedicated agent owns it).
+    $retiredExisted = New-Object System.Collections.Generic.List[string]
     foreach ($retired in $retiredFolders) {
         $retiredDir = Join-Path $ModsRoot $retired
         if (Test-Path -LiteralPath $retiredDir -PathType Container) {
             Copy-Item -LiteralPath $retiredDir -Destination (Join-Path $backupDir $retired) -Recurse -Force
             Remove-Item -LiteralPath $retiredDir -Recurse -Force
+            $retiredExisted.Add($retired) | Out-Null
             Write-Host "  RETIRED:  $retired (backed up & removed)"
         }
     }
@@ -211,6 +230,19 @@ try {
             }
             if ($existedMap[$folder]) {
                 Copy-Item -LiteralPath (Join-Path $backupDir $folder) -Destination $liveDir -Recurse -Force
+            }
+        }
+        # ADV-6b: also restore retired folders backed up before the swap, so a mid-swap failure leaves
+        # the Mods root exactly as it was (including superseded floating-panel mods).
+        foreach ($retired in $retiredExisted) {
+            $retiredLive = Join-Path $ModsRoot $retired
+            $retiredBackup = Join-Path $backupDir $retired
+            if (Test-Path -LiteralPath $retiredBackup -PathType Container) {
+                if (Test-Path -LiteralPath $retiredLive) {
+                    Remove-Item -LiteralPath $retiredLive -Recurse -Force -ErrorAction SilentlyContinue
+                }
+                Copy-Item -LiteralPath $retiredBackup -Destination $retiredLive -Recurse -Force
+                Write-Host "  RESTORED RETIRED: $retired"
             }
         }
         throw

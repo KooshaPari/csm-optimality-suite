@@ -84,7 +84,9 @@ namespace Csm.LogisticsMobility.Mod.Construction
             float worldZ,
             out ConstructionGateDecision? decision)
         {
-            if (!_gateEnabled || proposedFloors <= 0 || lotId < 0)
+            // ADV-5: lotId == 0 is invalid (ConstructionLotEntry requires lotId > 0); guarding it here
+            // avoids a caught ArgumentOutOfRangeException and keeps lotIndex == 0 a clean no-op.
+            if (!_gateEnabled || proposedFloors <= 0 || lotId <= 0)
             {
                 decision = null;
                 return proposedFloors;
@@ -122,7 +124,7 @@ namespace Csm.LogisticsMobility.Mod.Construction
         /// </summary>
         public ConstructionGateDecision? CommitLotConstruction(int lotId)
         {
-            if (!_gateEnabled || lotId < 0)
+            if (!_gateEnabled || lotId <= 0)
             {
                 return null;
             }

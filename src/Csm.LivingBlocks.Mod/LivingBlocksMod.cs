@@ -4,6 +4,7 @@ using Csm.LivingBlocks.Mod.HarmonyShims;
 using Csm.LivingBlocks.Mod.NativeUI;
 using Csm.LivingBlocks.Mod.UI;
 using Csm.Optimality.Core.Determinism;
+using Csm.Optimality.Core.Eras;
 using Csm.Optimality.Core.LivingBlocks;
 using Csm.Optimality.Core.Persistence;
 using Csm.Optimality.Core.Placemaker;
@@ -63,6 +64,10 @@ namespace Csm.LivingBlocks.Mod
             Array.Empty<Csm.Optimality.Core.CivicPulse.DetectedModInfo>(),
             false, false, false, false, false, "Initializing...");
         public LiveMapInfo MapInfo { get; private set; } = LiveMapInfo.DefaultVanilla;
+        /// <summary>Current effective era for DLC 3 floor-cap/style gate.</summary>
+        public EraId CurrentEra { get; private set; } = EraId.Era4_Contemporary;
+        /// <summary>Current settlement level derived from district maturity and era metrics.</summary>
+        public SettlementLevel CurrentSettlementLevel { get; private set; } = SettlementLevel.Metropolis;
 
         public DistrictPlacemakerEngine Engine { get; } = new DistrictPlacemakerEngine();
         public PlacemakerState State { get; private set; } = new PlacemakerState();
@@ -97,6 +102,7 @@ namespace Csm.LivingBlocks.Mod
             Instance = this;
             Settings = SGModSettings.Load<LivingBlocksSettings>(this) ?? new LivingBlocksSettings();
             Settings.MaxSlopePercent = Math.Clamp(Settings.MaxSlopePercent, 5, 60);
+            RefreshEraState();
             Settings.SelectedPresetIndex = Math.Clamp(Settings.SelectedPresetIndex, 0, PlatterPresetCatalog.All.Count - 1);
             ActivePreset = PlatterPresetCatalog.GetDefault((PlatterPresetKind)Settings.SelectedPresetIndex);
             StampRotationDeg = IntMath.NormalizeDegrees(Settings.DefaultStampRotationDeg);
@@ -192,8 +198,10 @@ namespace Csm.LivingBlocks.Mod
         public override void OnCityReady(bool loadedFromSave)
         {
             MapInfo = MapBoundsResolver.ReadLive();
+            RefreshEraState();
             Playset = PlaysetDetector.Detect();
             RefreshDistrictMaturitySummary(_draftPolygon);
+            RefreshEraState();
             RedrawOverlays();
             _ui?.RefreshIfOpen();
             Log($"City ready (loadedFromSave={loadedFromSave}, {ModBuildInfo.FormatMapSummary(MapInfo)}).");
@@ -271,6 +279,57 @@ namespace Csm.LivingBlocks.Mod
                 Settings.MaxSlopePercent = Math.Clamp(Mathf.RoundToInt(v), 5, 45);
                 SGModSettings.Save(this, Settings);
             }, wholeNumbers: true);
+
+            ui.AddHeader("Era Progression (DLC 3 Floor Cap & Style Gate)");
+            ui.AddToggle(
+                "Enable Era/Settlement-Level Floor Cap (off = legacy maturity-only cap)",
+                Settings.EnableErasProgression,
+                v =>
+                {
+                    Settings.EnableErasProgression = v;
+                    RefreshEraState();
+                    SGModSettings.Save(this, Settings);
+                });
+            ui.AddSlider(
+                "Starting Era (0=Encampment, 1=Medieval, 2=EarlyIndustrial, 3=Mid20th, 4=Contemporary)",
+                0f, 4f, Settings.StartingEra,
+                v =>
+                {
+                    Settings.StartingEra = Math.Clamp(Mathf.RoundToInt(v), 0, 4);
+                    RefreshEraState();
+                    SGModSettings.Save(this, Settings);
+                },
+                wholeNumbers: true);
+            ui.AddText($"Current Era: {CurrentEra}  |  Settlement Level: {CurrentSettlementLevel}");
+        }
+
+        private void RefreshEraState()
+        {
+            CurrentEra = EraProgressionEngine.ResolveStartingEra(
+                Settings.EnableErasProgression, Settings.StartingEra);
+            // Map the district maturity index (0..100) onto the finer-grained settlement levels.
+            // This advances monotonically with district maturity and never regresses the era.
+            int tier = CurrentMaturityTier();
+            if (tier < 0)
+            {
+                CurrentSettlementLevel = SettlementLevel.Encampment;
+            }
+            else
+            {
+                int level = Math.Clamp(tier + 2, 0, (int)SettlementLevel.Megacity);
+                CurrentSettlementLevel = (SettlementLevel)level;
+            }
+        }
+
+        /// <summary>Maturity tier used for era floor-cap intersection (-1 = unknown/no cap).</summary>
+        private int CurrentMaturityTier()
+        {
+            if (LatestMaturitySummary.LotCount <= 0)
+            {
+                return -1;
+            }
+            int tier = LatestMaturitySummary.AverageTierHundredths / 20;
+            return Math.Clamp(tier, 0, 4);
         }
 
         public void ToggleWindow()
@@ -610,6 +669,12 @@ namespace Csm.LivingBlocks.Mod
             if (Settings.EnableMaturityStyleGate && maxF > 8 && LatestMaturitySummary.LotCount > 0 && LatestMaturitySummary.AverageTierHundredths < 300)
             {
                 maxF = Math.Max(minF, (byte)8);
+            }
+            if (Settings.EnableErasProgression)
+            {
+                int eraCap = EraProgressionEngine.GetMaxAllowedFloors(
+                    CurrentEra, CurrentSettlementLevel, CurrentMaturityTier());
+                maxF = (byte)Math.Max(minF, Math.Min((int)maxF, eraCap));
             }
 
             var assignment = new LotStyleAssignment(
@@ -1117,6 +1182,31 @@ namespace Csm.LivingBlocks.Mod
                     rule.ApplyToIndustrial,
                     rule.DistrictPolygon);
                 maturityCapped = true;
+            }
+            if (Settings.EnableErasProgression)
+            {
+                int eraTier = maturity.LotCount > 0 ? Math.Clamp(maturity.AverageTierHundredths / 20, 0, 4) : -1;
+                int eraCap = EraProgressionEngine.GetMaxAllowedFloors(CurrentEra, CurrentSettlementLevel, eraTier);
+                if (effectiveRule.MaxFloors > eraCap)
+                {
+                    byte cappedMax = (byte)Math.Max(effectiveRule.MinFloors, Math.Min((int)effectiveRule.MaxFloors, eraCap));
+                    effectiveRule = new NeighborhoodStyleRule(
+                        effectiveRule.RuleId,
+                        effectiveRule.Name,
+                        effectiveRule.BuildingStyleId,
+                        effectiveRule.ColorPaletteIndex,
+                        effectiveRule.ColorSwatchIndex,
+                        effectiveRule.MinFloors,
+                        cappedMax,
+                        effectiveRule.ApplyToLowWealth,
+                        effectiveRule.ApplyToMidWealth,
+                        effectiveRule.ApplyToHighWealth,
+                        effectiveRule.ApplyToResidential,
+                        effectiveRule.ApplyToCommercial,
+                        effectiveRule.ApplyToOffice,
+                        effectiveRule.ApplyToIndustrial,
+                        effectiveRule.DistrictPolygon);
+                }
             }
 
             List<LiveLotRecord> records = CollectLiveLotRecords();

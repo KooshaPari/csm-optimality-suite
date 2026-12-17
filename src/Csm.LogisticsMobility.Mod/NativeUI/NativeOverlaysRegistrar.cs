@@ -81,6 +81,16 @@ namespace Csm.LogisticsMobility.Mod.NativeUI
 
         public static int ScoreCount => Scores.Count;
 
+        /// <summary>
+        /// ADV-4: clears the cached overlay-button registration flag on scene unload. The cloned button
+        /// lives on Overlays._.overlaySpriteGroup which is rebuilt per city, so retaining the flag would
+        /// leave a stale registration after a reload.
+        /// </summary>
+        public static void ResetButtonRegistration()
+        {
+            _buttonRegistered = false;
+        }
+
         public static bool IsLogisticsOverlayActive()
         {
             return Overlays._ != null && (int)Overlays._.overlayType == ModIndicatorMin;
