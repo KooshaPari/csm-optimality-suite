@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
     Transactionally deploys all 11 active owned CSM Optimality Suite mods (3 code mods + 8 clean-room asset/style packs)
     into Citystate Metropolis\Mods with pre-swap backup, forbidden-DLL hygiene enforcement, SHA-256 manifest
