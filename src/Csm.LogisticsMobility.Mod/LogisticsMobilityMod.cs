@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using Csm.LogisticsMobility.Mod.Construction;
@@ -52,6 +52,18 @@ namespace Csm.LogisticsMobility.Mod
                 NativeOverlaysRegistrar.TargetParameterTypes(),
                 typeof(NativeOverlaysRegistrar),
                 nameof(NativeOverlaysRegistrar.GetBuildingBar_Postfix));
+            SafeHarmony.PatchPostfix(
+                typeof(Overlays),
+                "TurnOffAllOverlays",
+                Type.EmptyTypes,
+                typeof(NativeOverlaysRegistrar),
+                nameof(NativeOverlaysRegistrar.TurnOffAllOverlays_Postfix));
+            SafeHarmony.PatchPostfix(
+                typeof(Census),
+                "ShowLotData",
+                new[] { typeof(LotUnit) },
+                typeof(NativeOverlaysRegistrar),
+                nameof(NativeOverlaysRegistrar.ShowLotData_Postfix));
             ConstructionGatePatches.RegisterAll(SafeHarmony);
 
             if (!_eventsSubscribed)
@@ -77,6 +89,10 @@ namespace Csm.LogisticsMobility.Mod
             SyncGateSettings();
             Services.CustomLotSlots.Clear();
             NativeOverlaysRegistrar.ClearScores();
+            NativeOverlaysRegistrar.SetVisualizationSources(
+                () => Services.CustomLotSlots.Keys,
+                () => GateBridge.GetDeferredLotIds(),
+                Log);
             if (Settings.EnableBuildBar)
             {
                 Services.TryRegister(Log);
@@ -190,6 +206,11 @@ namespace Csm.LogisticsMobility.Mod
 
                 PublishScore(lots[lotIndex]);
             }
+            if (NativeOverlaysRegistrar.IsLogisticsOverlayActive())
+            {
+                NativeOverlaysRegistrar.RefreshActiveVisualization();
+            }
+            NativeOverlaysRegistrar.RefreshCorridorLinesWithTraffic();
         }
 
         private static void PublishScore(LotUnit lot)

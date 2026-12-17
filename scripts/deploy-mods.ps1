@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-    Transactionally deploys all 14 owned CSM Optimality Suite mods (6 code mods + 5 clean-room asset packs totaling 34 props + 3 procedural growable building styles)
+    Transactionally deploys all 13 owned CSM Optimality Suite mods (5 code mods + 5 clean-room asset packs totaling 34 props + 3 procedural growable building styles)
     into Citystate Metropolis\Mods with pre-swap backup, forbidden-DLL hygiene enforcement, SHA-256 manifest
     (.deploy-manifest.json), and -Rollback support. Never modifies Mods\disabled.txt or any Workshop / third-party mods.
 #>
@@ -72,8 +72,7 @@ $codeMods = @(
     @{ Folder = "csm.statecraft";      Project = "Csm.Statecraft.Mod";      EntryDll = "CsmStatecraftMod.dll";      ExtraLibs = @(); ExtraData = @() },
     @{ Folder = "csm.civicpulse";      Project = "Csm.CivicPulse.Mod";      EntryDll = "CsmCivicPulseMod.dll";      ExtraLibs = @(); ExtraData = @() },
     @{ Folder = "csm.livingblocks";    Project = "Csm.LivingBlocks.Mod";    EntryDll = "CsmLivingBlocksMod.dll";    ExtraLibs = @(); ExtraData = @() },
-    @{ Folder = "csm.realeconomy";     Project = "Csm.RealEconomy.Mod";     EntryDll = "CsmRealEconomyMod.dll";     ExtraLibs = @(); ExtraData = @() },
-    @{ Folder = "csm.signalcontrol";   Project = "Csm.SignalControl.Mod";   EntryDll = "CsmSignalControlMod.dll";   ExtraLibs = @(); ExtraData = @() },
+    @{ Folder = "csm.logisticsmobility"; Project = "Csm.LogisticsMobility.Mod"; EntryDll = "CsmLogisticsMobilityMod.dll"; ExtraLibs = @(); ExtraData = @() },
     @{ Folder = "csm.dynamicworld";    Project = "Csm.DynamicWorld.Mod";    EntryDll = "CsmDynamicWorldMod.dll";    ExtraLibs = @(); ExtraData = @() }
     # NOTE: csm.civismetropolis is intentionally excluded; Mods\civis.metropolis is owned by its dedicated agent.
 )
@@ -94,8 +93,7 @@ $allModFolders = @(
     "csm.statecraft",
     "csm.civicpulse",
     "csm.livingblocks",
-    "csm.realeconomy",
-    "csm.signalcontrol",
+    "csm.logisticsmobility",
     "csm.dynamicworld",
     "csm.civic.landmarks",
     "csm.pack.northamerica",
@@ -106,7 +104,7 @@ $allModFolders = @(
     "csm.style.european",
     "csm.style.eastasian"
 )
-Write-Host "=== STAGING ALL $($allModFolders.Count) OWNED MODS (6 CODE + 5 ASSET PACKS + 3 BUILDING STYLES) ==="
+Write-Host "=== STAGING ALL $($allModFolders.Count) OWNED MODS (5 CODE + 5 ASSET PACKS + 3 BUILDING STYLES) ==="
 try {
     foreach ($spec in $codeMods) {
         $binDir = Join-Path $repoRoot ("src\" + $spec.Project + "\bin\Release\netstandard2.1")
@@ -169,6 +167,14 @@ try {
             Write-Host "  BACKED UP: $folder"
         } else {
             $existedMap[$folder] = $false
+        }
+    }
+    foreach ($retired in @("csm.realeconomy", "csm.signalcontrol")) {
+        $retiredDir = Join-Path $ModsRoot $retired
+        if (Test-Path -LiteralPath $retiredDir -PathType Container) {
+            Copy-Item -LiteralPath $retiredDir -Destination (Join-Path $backupDir $retired) -Recurse -Force
+            Remove-Item -LiteralPath $retiredDir -Recurse -Force
+            Write-Host "  RETIRED:  $retired (backed up & removed)"
         }
     }
     Write-Host "=== TRANSACTIONAL SWAP INTO $ModsRoot ==="
