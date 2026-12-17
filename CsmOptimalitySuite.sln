@@ -1,4 +1,4 @@
-﻿
+
 Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio Version 17
 VisualStudioVersion = 17.0.31903.59
@@ -33,7 +33,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Csm.CivisMetropolis.Mod", "
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CsmSaveRenamer", "tools\CsmSaveRenamer\CsmSaveRenamer.csproj", "{E9B4C1A3-7D2F-48E5-B6A0-3C8E1D9F4A12}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Csm.LogisticsMobility.Mod", "src\Csm.LogisticsMobility.Mod\Csm.LogisticsMobility.Mod.csproj", "{CDA93BF8-72C8-4A3F-81D8-EC564972AB4C}" EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Csm.LogisticsMobility.Mod", "src\Csm.LogisticsMobility.Mod\Csm.LogisticsMobility.Mod.csproj", "{CDA93BF8-72C8-4A3F-81D8-EC564972AB4C}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU

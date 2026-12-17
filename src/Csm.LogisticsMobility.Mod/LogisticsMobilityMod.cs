@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using Csm.LogisticsMobility.Mod.Construction;
+using Csm.LogisticsMobility.Mod.HarmonyShims;
 using Csm.LogisticsMobility.Mod.NativeUI;
 using Csm.Optimality.Core.Logistics;
 using Csm.Optimality.Core.Persistence;
@@ -9,10 +11,9 @@ using Csm.Optimality.Shared;
 namespace Csm.LogisticsMobility.Mod
 {
     /// <summary>
-    /// DLC 1 fused module, coding stage. Hosts the Outside Connections engine and the non-monetary
-    /// construction gate from Csm.Optimality.Core, persists both via KeyedSaveCodec (save version 1),
-    /// and registers native build-bar buttons for custom service slots 17..26.
-    /// Not yet wired: construction gating prefixes, freight spawning, overlays, inspectors, diegetic props.
+    /// DLC 1 fused module. Hosts the Outside Connections engine, coroutine-safe NonMonetaryConstructionGate
+    /// bridge, KeyedSaveCodec persistence (save version 1), native build-bar buttons (service slots 17..26),
+    /// and Overlays.GetBuildingBar integration.
     /// </summary>
     public sealed class LogisticsMobilityMod : SGCodeMod
     {
@@ -25,13 +26,25 @@ namespace Csm.LogisticsMobility.Mod
         public LogisticsMobilitySettings Settings { get; private set; } = new LogisticsMobilitySettings();
         public OutsideConnectionsEngine Outside { get; } = new OutsideConnectionsEngine();
         public NonMonetaryConstructionGate Gate { get; } = new NonMonetaryConstructionGate();
+        public NonMonetaryConstructionGateBridge GateBridge { get; }
         public NativeBuildBarRegistrar BuildBar { get; } = new NativeBuildBarRegistrar();
         public NativeServiceRegistrar Services { get; } = new NativeServiceRegistrar();
         public SafeHarmony? SafeHarmony { get; private set; }
 
+        private bool _eventsSubscribed;
+        private long _passTick;
+
+        public LogisticsMobilityMod()
+        {
+            GateBridge = new NonMonetaryConstructionGateBridge(Gate, Outside);
+        }
+
         public override void OnLoad()
         {
             Instance = this;
+            Settings = SGModSettings.Load<LogisticsMobilitySettings>(this) ?? new LogisticsMobilitySettings();
+            SyncGateSettings();
+
             SafeHarmony = new SafeHarmony(this);
             SafeHarmony.PatchPostfix(
                 typeof(Overlays),
@@ -39,10 +52,19 @@ namespace Csm.LogisticsMobility.Mod
                 NativeOverlaysRegistrar.TargetParameterTypes(),
                 typeof(NativeOverlaysRegistrar),
                 nameof(NativeOverlaysRegistrar.GetBuildingBar_Postfix));
+            ConstructionGatePatches.RegisterAll(SafeHarmony);
+
+            if (!_eventsSubscribed)
+            {
+                SGModAPI.LotBuilt += OnLotBuiltForScores;
+                SGModAPI.LotRemoved += OnLotRemovedForScores;
+                SGModAPI.TrafficUpdated += OnTrafficUpdatedForScores;
+                SGModAPI.PassCompleted += OnPassCompletedForGate;
+                _eventsSubscribed = true;
+            }
+
             Log(SafeHarmony.GetSummaryLine());
-            SGModAPI.LotBuilt += OnLotBuiltForScores;
-            SGModAPI.LotRemoved += OnLotRemovedForScores;
-            SGModAPI.TrafficUpdated += OnTrafficUpdatedForScores;
+            Log(GateBridge.GetStatusLine());
             Log($"{DisplayTitle} loaded.");
         }
 
@@ -50,6 +72,9 @@ namespace Csm.LogisticsMobility.Mod
         {
             Outside.Clear();
             Gate.Clear();
+            GateBridge.Clear();
+            _passTick = 0L;
+            SyncGateSettings();
             Services.CustomLotSlots.Clear();
             NativeOverlaysRegistrar.ClearScores();
             if (Settings.EnableBuildBar)
@@ -58,6 +83,61 @@ namespace Csm.LogisticsMobility.Mod
                 BuildBar.TryRegister(Log);
             }
             NativeOverlaysRegistrar.TryRegisterOverlayButton(Log);
+        }
+
+        public override void OnSettingsUI(SGModSettingsUI ui)
+        {
+            string sha = ModBuildInfo.ResolveGitSha(typeof(LogisticsMobilityMod).Assembly);
+            ui.AddHeader($"{DisplayTitle} v{ModBuildInfo.Version} (git {sha})");
+            ui.AddText($"Status: LOADED OK  |  {GateBridge.GetStatusLine()}");
+
+            if (SafeHarmony != null)
+            {
+                ui.AddText(SafeHarmony.GetSummaryLine());
+                IReadOnlyList<PatchRecord> records = SafeHarmony.GetRecords();
+                for (int i = 0; i < records.Count; i++)
+                {
+                    PatchRecord r = records[i];
+                    ui.AddText($"  [{(r.Applied ? "OK" : "SKIP")}] {r.TargetName} -> {r.StatusMessage}");
+                }
+            }
+
+            ui.AddHeader("Construction & Build Bar");
+            ui.AddToggle(
+                "Enable Non-Monetary Construction Material Gate (Lumber / Concrete / Steel / Prefabs)",
+                Settings.EnableNonMonetaryConstructionGate,
+                v =>
+                {
+                    Settings.EnableNonMonetaryConstructionGate = v;
+                    SyncGateSettings();
+                    SGModSettings.Save(this, Settings);
+                });
+            ui.AddToggle(
+                "Enable Native Build-Bar Custom Service Slots (17..26)",
+                Settings.EnableBuildBar,
+                v =>
+                {
+                    Settings.EnableBuildBar = v;
+                    SGModSettings.Save(this, Settings);
+                });
+        }
+
+        private void SyncGateSettings()
+        {
+            GateBridge.GateEnabled = Settings.EnableNonMonetaryConstructionGate;
+        }
+
+        private void OnPassCompletedForGate()
+        {
+            _passTick++;
+            try
+            {
+                GateBridge.TryDispatchFromOutsideConnections(_passTick);
+            }
+            catch (Exception ex)
+            {
+                SafeHarmony?.ThrottledLogError("PassCompleted.GateDispatch", ex);
+            }
         }
 
         private void OnLotBuiltForScores(LotUnit lot)
@@ -82,6 +162,7 @@ namespace Csm.LogisticsMobility.Mod
                 return;
             }
 
+            GateBridge.OnLotRemoved(lot.data.lotIndex);
             Services.CustomLotSlots.Remove(lot.data.lotIndex);
             NativeOverlaysRegistrar.RemoveLotScore(lot.data.lotIndex);
         }
@@ -157,6 +238,9 @@ namespace Csm.LogisticsMobility.Mod
                 {
                     Gate.LoadFromBlock(KeyedSaveCodec.DecodeBase64(File.ReadAllText(gatePath)));
                 }
+
+                GateBridge.RebuildDeferredIndex();
+                SyncGateSettings();
             }
             catch (Exception ex)
             {
