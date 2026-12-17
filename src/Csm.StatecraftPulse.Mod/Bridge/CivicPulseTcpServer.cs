@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -97,7 +97,10 @@ namespace Csm.StatecraftPulse.Mod.Bridge
                 try
                 {
                     var listener = new TcpListener(IPAddress.Loopback, port);
-                    listener.Server.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+                    // ADV-7: bind loopback 127.0.0.1:18642 exclusively. Do NOT set ReuseAddress; that would
+                    // allow a second process to hijack the MCP endpoint. ExclusiveAddressUse guarantees a
+                    // clean single-owner bind failure instead of a silent port share.
+                    listener.Server.ExclusiveAddressUse = true;
                     listener.Start(backlog: 32);
 
                     int actualPort = ((IPEndPoint)listener.LocalEndpoint).Port;
