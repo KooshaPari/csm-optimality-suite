@@ -1,8 +1,9 @@
 ﻿<#
 .SYNOPSIS
-    Transactionally deploys all 13 owned CSM Optimality Suite mods (5 code mods + 5 clean-room asset packs totaling 34 props + 3 procedural growable building styles)
+    Transactionally deploys all 11 active owned CSM Optimality Suite mods (3 code mods + 8 clean-room asset/style packs)
     into Citystate Metropolis\Mods with pre-swap backup, forbidden-DLL hygiene enforcement, SHA-256 manifest
-    (.deploy-manifest.json), and -Rollback support. Never modifies Mods\disabled.txt or any Workshop / third-party mods.
+    (.deploy-manifest.json), and -Rollback support. Retires the 5 superseded floating-panel code mods plus
+    csm.civismetropolis if present. Never modifies Mods\disabled.txt, Mods\civis.metropolis, or any Workshop / third-party mods.
 #>
 [CmdletBinding()]
 param(
@@ -69,12 +70,13 @@ $backupDir = Join-Path $BackupRoot ("backup-" + $stamp)
 New-Item -ItemType Directory -Force -Path $stagingRoot | Out-Null
 New-Item -ItemType Directory -Force -Path $backupDir | Out-Null
 $codeMods = @(
-    @{ Folder = "csm.statecraft";      Project = "Csm.Statecraft.Mod";      EntryDll = "CsmStatecraftMod.dll";      ExtraLibs = @(); ExtraData = @() },
-    @{ Folder = "csm.civicpulse";      Project = "Csm.CivicPulse.Mod";      EntryDll = "CsmCivicPulseMod.dll";      ExtraLibs = @(); ExtraData = @() },
-    @{ Folder = "csm.livingblocks";    Project = "Csm.LivingBlocks.Mod";    EntryDll = "CsmLivingBlocksMod.dll";    ExtraLibs = @(); ExtraData = @() },
     @{ Folder = "csm.logisticsmobility"; Project = "Csm.LogisticsMobility.Mod"; EntryDll = "CsmLogisticsMobilityMod.dll"; ExtraLibs = @(); ExtraData = @() },
-    @{ Folder = "csm.dynamicworld";    Project = "Csm.DynamicWorld.Mod";    EntryDll = "CsmDynamicWorldMod.dll";    ExtraLibs = @(); ExtraData = @() }
+    @{ Folder = "csm.statecraftpulse";   Project = "Csm.StatecraftPulse.Mod";   EntryDll = "CsmStatecraftPulseMod.dll";   ExtraLibs = @(); ExtraData = @() },
+    @{ Folder = "csm.livingblocks";      Project = "Csm.LivingBlocks.Mod";      EntryDll = "CsmLivingBlocksMod.dll";      ExtraLibs = @(); ExtraData = @() }
     # NOTE: csm.civismetropolis is intentionally excluded; Mods\civis.metropolis is owned by its dedicated agent.
+    # Superseded floating-panel code mods (csm.statecraft, csm.civicpulse, csm.realeconomy,
+    # csm.signalcontrol, csm.dynamicworld) are fused into csm.statecraftpulse / csm.logisticsmobility
+    # and are explicitly retired below.
 )
 $assetPacks = @(
     "csm.civic.landmarks",
@@ -90,11 +92,9 @@ $buildingStyles = @(
 )
 $forbiddenDllPatterns = @("0Harmony.dll", "Newtonsoft.Json.dll", "Assembly-CSharp*.dll", "UnityEngine*.dll", "Unity.*.dll", "MemoryPack.dll")
 $allModFolders = @(
-    "csm.statecraft",
-    "csm.civicpulse",
-    "csm.livingblocks",
     "csm.logisticsmobility",
-    "csm.dynamicworld",
+    "csm.statecraftpulse",
+    "csm.livingblocks",
     "csm.civic.landmarks",
     "csm.pack.northamerica",
     "csm.pack.europe",
@@ -104,7 +104,17 @@ $allModFolders = @(
     "csm.style.european",
     "csm.style.eastasian"
 )
-Write-Host "=== STAGING ALL $($allModFolders.Count) OWNED MODS (5 CODE + 5 ASSET PACKS + 3 BUILDING STYLES) ==="
+# Superseded floating-panel mods. csm.civismetropolis is retired only if a stray folder exists;
+# the protected Mods\civis.metropolis folder is NEVER touched by this script.
+$retiredFolders = @(
+    "csm.realeconomy",
+    "csm.signalcontrol",
+    "csm.statecraft",
+    "csm.civicpulse",
+    "csm.dynamicworld",
+    "csm.civismetropolis"
+)
+Write-Host "=== STAGING ALL $($allModFolders.Count) ACTIVE OWNED MODS (3 CODE + 8 ASSET/STYLE PACKS) ==="
 try {
     foreach ($spec in $codeMods) {
         $binDir = Join-Path $repoRoot ("src\" + $spec.Project + "\bin\Release\netstandard2.1")
@@ -134,7 +144,7 @@ try {
             Copy-Item -LiteralPath $dataSrc -Destination $dataDst -Force
         }
     }
-    # Stage Mod 7 Asset Packs A-E (34 clean-room props) + 3 Procedural Building Styles
+    # Stage 5 Asset Packs (34 clean-room props) + 3 Procedural Building Styles
     foreach ($packFolder in ($assetPacks + $buildingStyles)) {
         $packSrc = Join-Path $repoRoot ("assets\" + $packFolder)
         $packStage = Join-Path $stagingRoot $packFolder
@@ -169,7 +179,9 @@ try {
             $existedMap[$folder] = $false
         }
     }
-    foreach ($retired in @("csm.realeconomy", "csm.signalcontrol")) {
+    # Retire superseded floating-panel mods; back them up before removal.
+    # Mods\civis.metropolis is deliberately excluded from retirement (dedicated agent owns it).
+    foreach ($retired in $retiredFolders) {
         $retiredDir = Join-Path $ModsRoot $retired
         if (Test-Path -LiteralPath $retiredDir -PathType Container) {
             Copy-Item -LiteralPath $retiredDir -Destination (Join-Path $backupDir $retired) -Recurse -Force
@@ -261,4 +273,3 @@ try {
         Remove-Item -LiteralPath $stagingRoot -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
-

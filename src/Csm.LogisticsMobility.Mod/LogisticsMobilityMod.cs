@@ -33,6 +33,7 @@ namespace Csm.LogisticsMobility.Mod
 
         private bool _eventsSubscribed;
         private long _passTick;
+        private readonly List<int> _lotIdBuffer = new List<int>(64);
 
         public LogisticsMobilityMod()
         {
@@ -195,7 +196,12 @@ namespace Csm.LogisticsMobility.Mod
                 return;
             }
 
-            foreach (int lotIndex in new List<int>(Services.CustomLotSlots.Keys))
+            _lotIdBuffer.Clear();
+            foreach (int k in Services.CustomLotSlots.Keys)
+            {
+                _lotIdBuffer.Add(k);
+            }
+            foreach (int lotIndex in _lotIdBuffer)
             {
                 if (lotIndex < 0 || lotIndex >= lots.Length || lots[lotIndex] == null)
                 {

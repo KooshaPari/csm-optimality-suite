@@ -35,6 +35,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "CsmSaveRenamer", "tools\Csm
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Csm.LogisticsMobility.Mod", "src\Csm.LogisticsMobility.Mod\Csm.LogisticsMobility.Mod.csproj", "{CDA93BF8-72C8-4A3F-81D8-EC564972AB4C}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Csm.StatecraftPulse.Mod", "src\Csm.StatecraftPulse.Mod\Csm.StatecraftPulse.Mod.csproj", "{4F3B8E6A-2C1D-4A7F-B95E-8D0C6A1E2F73}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -213,6 +215,18 @@ Global
 		{E9B4C1A3-7D2F-48E5-B6A0-3C8E1D9F4A12}.Release|x64.Build.0 = Release|Any CPU
 		{E9B4C1A3-7D2F-48E5-B6A0-3C8E1D9F4A12}.Release|x86.ActiveCfg = Release|Any CPU
 		{E9B4C1A3-7D2F-48E5-B6A0-3C8E1D9F4A12}.Release|x86.Build.0 = Release|Any CPU
+		{4F3B8E6A-2C1D-4A7F-B95E-8D0C6A1E2F73}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{4F3B8E6A-2C1D-4A7F-B95E-8D0C6A1E2F73}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{4F3B8E6A-2C1D-4A7F-B95E-8D0C6A1E2F73}.Debug|x64.ActiveCfg = Debug|x64
+		{4F3B8E6A-2C1D-4A7F-B95E-8D0C6A1E2F73}.Debug|x64.Build.0 = Debug|x64
+		{4F3B8E6A-2C1D-4A7F-B95E-8D0C6A1E2F73}.Debug|x86.ActiveCfg = Debug|x86
+		{4F3B8E6A-2C1D-4A7F-B95E-8D0C6A1E2F73}.Debug|x86.Build.0 = Debug|x86
+		{4F3B8E6A-2C1D-4A7F-B95E-8D0C6A1E2F73}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{4F3B8E6A-2C1D-4A7F-B95E-8D0C6A1E2F73}.Release|Any CPU.Build.0 = Release|Any CPU
+		{4F3B8E6A-2C1D-4A7F-B95E-8D0C6A1E2F73}.Release|x64.ActiveCfg = Release|x64
+		{4F3B8E6A-2C1D-4A7F-B95E-8D0C6A1E2F73}.Release|x64.Build.0 = Release|x64
+		{4F3B8E6A-2C1D-4A7F-B95E-8D0C6A1E2F73}.Release|x86.ActiveCfg = Release|x86
+		{4F3B8E6A-2C1D-4A7F-B95E-8D0C6A1E2F73}.Release|x86.Build.0 = Release|x86
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -223,5 +237,7 @@ Global
 		{767A0CBB-8BA8-4FAC-8E12-A9DEDEB4ECA5} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 		{D48BB4C6-3266-4A6E-9491-58DBF5ED0063} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
 		{FD18F8F1-098A-49CD-BA5A-B830F1B835A6} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
+		{4F3B8E6A-2C1D-4A7F-B95E-8D0C6A1E2F73} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 	EndGlobalSection
 EndGlobal
+

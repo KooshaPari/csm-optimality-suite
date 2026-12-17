@@ -3,15 +3,14 @@
     Runs official "Citystate Metropolis.exe" -modcheck interactively (no -batchmode) via a
     one-shot Interactive Windows Scheduled Task so Unity initializes DX11/RTX cleanly even from SSH.
     Deletes prior reports/logs before each run and reports exact exit codes and build-report.json verdicts.
+    Default/known list is the 11 active owned mods; pass -Mods to run one at a time (serialized).
 #>
 [CmdletBinding()]
 param(
     [string[]]$Mods = @(
-        "csm.statecraft",
-        "csm.civicpulse",
-        "csm.livingblocks",
         "csm.logisticsmobility",
-        "csm.dynamicworld",
+        "csm.statecraftpulse",
+        "csm.livingblocks",
         "csm.civic.landmarks",
         "csm.pack.northamerica",
         "csm.pack.europe",
@@ -123,4 +122,3 @@ $summary | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $summaryPath -Enco
 Write-Host ""
 Write-Host "Summary written to: $summaryPath"
 if ($anyFailed) { exit 1 } else { exit 0 }
-
