@@ -18,6 +18,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Csm.Optimality.Core\Csm.Optimality.Core.csproj" />
+    <ProjectReference Include="..\..\src\Csm.Optimality.Shared\Csm.Optimality.Shared.csproj" />
   </ItemGroup>
 
   <ItemGroup>

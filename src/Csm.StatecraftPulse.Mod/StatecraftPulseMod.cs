@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 using Csm.Optimality.Core.CivicPulse;
+using Csm.Optimality.Core.CrossDlc;
+using Csm.Optimality.Core.Eras;
 using Csm.Optimality.Core.DynamicWorld;
 using Csm.Optimality.Core.Persistence;
 using Csm.Optimality.Core.Statecraft;
@@ -68,6 +70,8 @@ namespace Csm.StatecraftPulse.Mod
         private string _lastFestivalKey = string.Empty;
         private GovernmentType _lastGovernmentType;
         private int _lastElectionCount;
+        private long _lastCrossDlcHeadlineMs;
+        private ShortageSeverity _lastCrossDlcSeverity = ShortageSeverity.None;
 
         public override void OnLoad()
         {
@@ -126,6 +130,9 @@ namespace Csm.StatecraftPulse.Mod
             Visuals.ClearAll();
             CrossModBus.ClearCityStatecraft();
             CrossModBus.ClearCityDynamicWorld();
+            CrossModBus.ClearCityStatecraftGovernance();
+            _lastCrossDlcHeadlineMs = 0L;
+            _lastCrossDlcSeverity = ShortageSeverity.None;
 
             DisposeSceneRunner();
             _diagnosticsUi?.Dispose();
@@ -383,6 +390,7 @@ namespace Csm.StatecraftPulse.Mod
                     }
                 }
 
+                ApplyCrossDlcLogisticsFeedback(isMonthTick);
                 LatestCausalAlerts = CausalAnalyzer.Analyze(macro, Engine.State);
                 LatestSnapshot = new CityPulseSnapshot(
                     macro,
@@ -391,6 +399,7 @@ namespace Csm.StatecraftPulse.Mod
                     Playset.DetectedMods,
                     LatestCausalAlerts);
 
+                PublishCrossDlcGovernanceSnapshot();
                 UpdateBridgeSnapshots();
             }
             catch (Exception ex)
@@ -495,19 +504,103 @@ namespace Csm.StatecraftPulse.Mod
             }
         }
 
+        /// <summary>
+        /// DLC 1 -&gt; DLC 2 closed loop. Reads the era logistics snapshot, applies bounded unrest
+        /// pressure and approval adjustment to live Statecraft state, and pushes a cooldown-throttled
+        /// causal headline into News._ / RecentNews only on severity escalation or after cooldown.
+        /// </summary>
+        private void ApplyCrossDlcLogisticsFeedback(bool isMonthTick)
+        {
+            EraLogisticsBusSnapshot? snap = CrossModBus.GetEraLogisticsSnapshot();
+            if (!snap.HasValue || snap.Value.Severity == ShortageSeverity.None || Engine == null || !isMonthTick)
+            {
+                return;
+            }
+
+            EraLogisticsBusSnapshot logistics = snap.Value;
+            int unrestBefore = Engine.State.UnrestScoreBp;
+            int unrestAfter = Math.Clamp(unrestBefore + logistics.UnrestDeltaBp, 0, 10000);
+            Engine.State.UnrestScoreBp = unrestAfter;
+            Engine.State.UnrestLevel = StatecraftEngine.ClassifyUnrest(unrestAfter);
+
+            ApprovalBreakdown current = Engine.State.Approval;
+            int approvalAfter = Math.Clamp(current.TotalApprovalBp + logistics.ApprovalDeltaBp, 0, 10000);
+            int approvalShift = approvalAfter - current.TotalApprovalBp;
+            if (approvalShift != 0)
+            {
+                Engine.State.Approval = new ApprovalBreakdown(
+                    current.BaseApprovalBp,
+                    current.EconomyFactorBp,
+                    current.TaxBurdenFactorBp,
+                    current.InflationFactorBp,
+                    current.QualityOfLifeFactorBp,
+                    current.HousingAffordabilityFactorBp + approvalShift,
+                    current.SecurityFactorBp,
+                    current.InequalityFactorBp,
+                    current.PolicyAlignmentFactorBp);
+            }
+
+            long nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            if (CrossDlcFeedbackEngine.ShouldPublishSeverityHeadline(
+                    _lastCrossDlcSeverity, logistics.Severity, nowMs, _lastCrossDlcHeadlineMs, 300000L))
+            {
+                string key = $"mod.statecraft.crossdlc.logistics.{logistics.UpdatedAtUnixMs}";
+                StatecraftNativeInspectorPatches.PublishNewsStory(key, logistics.Headline);
+                _lastCrossDlcHeadlineMs = nowMs;
+            }
+            _lastCrossDlcSeverity = logistics.Severity;
+        }
+
+        /// <summary>
+        /// DLC 2 -&gt; DLC 3 governance publication: approval, unrest, active era, and the bounded
+        /// maturity growth impact derived by the pure CrossDlcFeedbackEngine.
+        /// </summary>
+        private void PublishCrossDlcGovernanceSnapshot()
+        {
+            if (Engine == null) return;
+            EraLogisticsBusSnapshot? logistics = CrossModBus.GetEraLogisticsSnapshot();
+            EraId activeEra = logistics.HasValue
+                ? logistics.Value.Era
+                : EraId.Era4_Contemporary;
+            GovernanceMaturityImpact impact = CrossDlcFeedbackEngine.ComputeGovernanceMaturityImpact(
+                Engine.State.Approval.TotalApprovalBp,
+                Engine.State.UnrestScoreBp,
+                activeEra);
+            var snapshot = new StatecraftGovernanceBusSnapshot(
+                Engine.State.Approval.TotalApprovalBp,
+                Engine.State.UnrestScoreBp,
+                activeEra,
+                impact.MaturityPressureBp,
+                impact.HighUnrestGrowthThrottle,
+                DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+            CrossModBus.PublishStatecraftGovernance(snapshot);
+        }
         private void UpdateBridgeSnapshots()
         {
             if (BridgeServer == null) return;
 
+            string crossDlcJson = BuildCrossDlcJson();
             string snapshotJson = LatestSnapshot != null
-                ? $"{{\"population\":{LatestSnapshot.Macro.Population},\"approvalBp\":{Engine.State.Approval.TotalApprovalBp},\"unrest\":\"{Engine.State.UnrestLevel}\",\"creditRating\":\"{Engine.State.CentralBank.CreditRating}\"}}"
+                ? $"{{\"population\":{LatestSnapshot.Macro.Population},\"approvalBp\":{Engine.State.Approval.TotalApprovalBp},\"unrest\":\"{Engine.State.UnrestLevel}\",\"creditRating\":\"{Engine.State.CentralBank.CreditRating}\",\"crossDlc\":{crossDlcJson}}}"
                 : "{\"status\":\"warming_up\"}";
             string causalJson = BuildCausalJson(LatestCausalAlerts);
             string historyJson = "{\"months\":[" + string.Join(",", _historySummary) + "]}";
             string statecraftJson = BuildStatecraftSummaryJson(Engine.State);
-            BridgeServer.UpdateSnapshots(snapshotJson, causalJson, historyJson, statecraftJson, statecraftLinked: true);
+            BridgeServer.UpdateSnapshots(snapshotJson, causalJson, historyJson, statecraftJson, crossDlcJson, statecraftLinked: true);
         }
 
+        private string BuildCrossDlcJson()
+        {
+            EraLogisticsBusSnapshot? logistics = CrossModBus.GetEraLogisticsSnapshot();
+            StatecraftGovernanceBusSnapshot? governance = CrossModBus.GetStatecraftGovernanceSnapshot();
+            string logisticsJson = logistics.HasValue
+                ? $"{{\"era\":{(int)logistics.Value.Era},\"severity\":\"{logistics.Value.Severity}\",\"unrestDeltaBp\":{logistics.Value.UnrestDeltaBp},\"approvalDeltaBp\":{logistics.Value.ApprovalDeltaBp},\"headline\":{CivicPulseTcpServer.JsonEscape(logistics.Value.Headline)},\"recommendation\":{CivicPulseTcpServer.JsonEscape(logistics.Value.Recommendation)}}}"
+                : "null";
+            string governanceJson = governance.HasValue
+                ? $"{{\"approvalBp\":{governance.Value.ApprovalBp},\"unrestScoreBp\":{governance.Value.UnrestScoreBp},\"activeEra\":{(int)governance.Value.ActiveEra},\"maturityPressureBp\":{governance.Value.MaturityPressureBp},\"growthThrottled\":{(governance.Value.HighUnrestGrowthThrottle ? "true" : "false")}}}"
+                : "null";
+            return $"{{\"logistics\":{logisticsJson},\"governance\":{governanceJson}}}";
+        }
         private static string BuildCausalJson(IReadOnlyList<CausalChain> chains)
         {
             var sb = new StringBuilder(256);

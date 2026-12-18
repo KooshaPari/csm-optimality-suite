@@ -34,6 +34,7 @@ namespace Csm.LogisticsMobility.Mod.NativeUI
         private static Action<string>? _logger;
         private static int _inspectedLotId = -1;
         private static bool _buttonRegistered;
+        private static string _eraBadgeText = string.Empty;
 
         public static Type[] TargetParameterTypes()
         {
@@ -56,6 +57,13 @@ namespace Csm.LogisticsMobility.Mod.NativeUI
             _logger = log;
         }
 
+        public static void SetEraBadgeText(string text)
+        {
+            _eraBadgeText = string.IsNullOrWhiteSpace(text) ? string.Empty : text;
+        }
+
+        public static string GetEraBadgeText() => _eraBadgeText;
+
         public static void SetLotScore(int lotIndex, float score, int occupants)
         {
             float clamped = Math.Max(0f, Math.Min(100f, score));
@@ -75,6 +83,7 @@ namespace Csm.LogisticsMobility.Mod.NativeUI
         {
             Scores.Clear();
             _inspectedLotId = -1;
+            _eraBadgeText = string.Empty;
             ClearCorridorLines();
             BlobOverlay.Dispose();
         }
@@ -129,6 +138,10 @@ namespace Csm.LogisticsMobility.Mod.NativeUI
         {
             _inspectedLotId = (lu != null && lu.data != null) ? lu.data.lotIndex : -1;
             RefreshCorridorLines();
+            if (!string.IsNullOrEmpty(_eraBadgeText))
+            {
+                SGModAPI.Notify("[Cross-DLC] " + _eraBadgeText, 3f);
+            }
         }
 
         public static void RefreshActiveVisualization()

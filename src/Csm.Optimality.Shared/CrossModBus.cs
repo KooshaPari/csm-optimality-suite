@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using Csm.Optimality.Core.CivicPulse;
+using Csm.Optimality.Core.CrossDlc;
+using Csm.Optimality.Core.Eras;
 using Csm.Optimality.Core.Statecraft;
 namespace Csm.Optimality.Shared
 {
@@ -93,6 +95,71 @@ namespace Csm.Optimality.Shared
         }
         public static RealEconomyBusSnapshot Neutral => new RealEconomyBusSnapshot(500L, 0L, 10000);
     }
+    /// <summary>Cross-DLC era logistics snapshot published by DLC 1 for DLC 2/3.</summary>
+    public readonly struct EraLogisticsBusSnapshot
+    {
+        public EraId Era { get; }
+        public int DeferredLotCount { get; }
+        public int ActiveShortageGoodsCount { get; }
+        public long DeficitUnits { get; }
+        public int UnrestDeltaBp { get; }
+        public int ApprovalDeltaBp { get; }
+        public ShortageSeverity Severity { get; }
+        public string Headline { get; }
+        public string Recommendation { get; }
+        public long UpdatedAtUnixMs { get; }
+
+        public EraLogisticsBusSnapshot(
+            EraId era,
+            int deferredLotCount,
+            int activeShortageGoodsCount,
+            long deficitUnits,
+            int unrestDeltaBp,
+            int approvalDeltaBp,
+            ShortageSeverity severity,
+            string headline,
+            string recommendation,
+            long updatedAtUnixMs)
+        {
+            Era = era;
+            DeferredLotCount = deferredLotCount;
+            ActiveShortageGoodsCount = activeShortageGoodsCount;
+            DeficitUnits = deficitUnits;
+            UnrestDeltaBp = unrestDeltaBp;
+            ApprovalDeltaBp = approvalDeltaBp;
+            Severity = severity;
+            Headline = headline ?? string.Empty;
+            Recommendation = recommendation ?? string.Empty;
+            UpdatedAtUnixMs = updatedAtUnixMs;
+        }
+    }
+
+    /// <summary>Cross-DLC governance snapshot published by DLC 2 for DLC 3.</summary>
+    public readonly struct StatecraftGovernanceBusSnapshot
+    {
+        public int ApprovalBp { get; }
+        public int UnrestScoreBp { get; }
+        public EraId ActiveEra { get; }
+        public int MaturityPressureBp { get; }
+        public bool HighUnrestGrowthThrottle { get; }
+        public long UpdatedAtUnixMs { get; }
+
+        public StatecraftGovernanceBusSnapshot(
+            int approvalBp,
+            int unrestScoreBp,
+            EraId activeEra,
+            int maturityPressureBp,
+            bool highUnrestGrowthThrottle,
+            long updatedAtUnixMs)
+        {
+            ApprovalBp = approvalBp;
+            UnrestScoreBp = unrestScoreBp;
+            ActiveEra = activeEra;
+            MaturityPressureBp = maturityPressureBp;
+            HighUnrestGrowthThrottle = highUnrestGrowthThrottle;
+            UpdatedAtUnixMs = updatedAtUnixMs;
+        }
+    }
     /// <summary>
     /// Static thread-safe bridge allowing Optimality Suite mods to exchange immutable telemetry snapshots
     /// and causal alerts while remaining 100% standalone when companion mods are absent.
@@ -105,6 +172,8 @@ namespace Csm.Optimality.Shared
         private static LivingBlocksBusSnapshot _latestLivingBlocks;
         private static DynamicWorldBusSnapshot _latestDynamicWorld = DynamicWorldBusSnapshot.Neutral;
         private static RealEconomyBusSnapshot _latestRealEconomy = RealEconomyBusSnapshot.Neutral;
+        private static EraLogisticsBusSnapshot? _latestEraLogistics;
+        private static StatecraftGovernanceBusSnapshot? _latestStatecraftGovernance;
         private static readonly Dictionary<string, IReadOnlyList<CausalChain>> ExternalCausalAlerts =
             new Dictionary<string, IReadOnlyList<CausalChain>>(StringComparer.Ordinal);
         public static bool IsStatecraftLoaded
@@ -223,6 +292,54 @@ namespace Csm.Optimality.Shared
             {
                 _latestRealEconomy = RealEconomyBusSnapshot.Neutral;
                 ExternalCausalAlerts.Remove("RealEconomy");
+            }
+        }
+        public static void PublishEraLogistics(EraLogisticsBusSnapshot snapshot)
+        {
+            lock (Gate)
+            {
+                _latestEraLogistics = snapshot;
+            }
+        }
+
+        public static EraLogisticsBusSnapshot? GetEraLogisticsSnapshot()
+        {
+            lock (Gate)
+            {
+                return _latestEraLogistics;
+            }
+        }
+
+        public static void ClearCityEraLogistics()
+        {
+            lock (Gate)
+            {
+                _latestEraLogistics = null;
+                ExternalCausalAlerts.Remove("LogisticsShortage");
+            }
+        }
+
+        public static void PublishStatecraftGovernance(StatecraftGovernanceBusSnapshot snapshot)
+        {
+            lock (Gate)
+            {
+                _latestStatecraftGovernance = snapshot;
+            }
+        }
+
+        public static StatecraftGovernanceBusSnapshot? GetStatecraftGovernanceSnapshot()
+        {
+            lock (Gate)
+            {
+                return _latestStatecraftGovernance;
+            }
+        }
+
+        public static void ClearCityStatecraftGovernance()
+        {
+            lock (Gate)
+            {
+                _latestStatecraftGovernance = null;
             }
         }
         public static void PublishExternalCausalAlerts(string sourceKey, IReadOnlyList<CausalChain> alerts)

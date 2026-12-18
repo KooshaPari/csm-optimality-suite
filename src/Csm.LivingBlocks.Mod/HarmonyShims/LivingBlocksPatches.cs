@@ -1,5 +1,7 @@
 using System;
 using Csm.LivingBlocks.Mod.NativeUI;
+using Csm.Optimality.Core.CrossDlc;
+using Csm.Optimality.Core.Eras;
 using Csm.Optimality.Shared;
 using HarmonyLib;
 using UnityEngine;
@@ -78,6 +80,12 @@ namespace Csm.LivingBlocks.Mod.HarmonyShims
                 lu.data.lotIndex,
                 Mathf.Clamp((lu.data.buildingSetID ?? string.Empty).Length > 0 ? 100f : 50f, 0f, 100f),
                 1);
+
+            EraLogisticsBusSnapshot? era = CrossModBus.GetEraLogisticsSnapshot();
+            string badge = era.HasValue
+                ? CrossDlcFeedbackEngine.FormatEraBadgeText(true, era.Value.Era, SettlementLevel.Metropolis, 0, era.Value.DeferredLotCount)
+                : CrossDlcFeedbackEngine.FormatEraBadgeText(false, EraId.Era4_Contemporary, SettlementLevel.Metropolis, 0, 0);
+            SGModAPI.Notify("[Cross-DLC] " + badge, 3f);
         }
 
         [HarmonyPriority(Priority.Low)]
