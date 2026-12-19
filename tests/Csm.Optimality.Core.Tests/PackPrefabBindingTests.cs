@@ -117,6 +117,55 @@ namespace Csm.Optimality.Core.Tests
         }
 
         [Fact]
+        public void RuntimeContentIdsNormalizeToVerifiedPropNames()
+        {
+            // SGModPackage.ContentID format: <mod manifest id>/<item name> (verified via ilspycmd).
+            Assert.Equal("concrete_plant", PackPrefabResolver.NormalizePropId("c6f60001e4b84d92a31c7f8e2b6f0001/concrete_plant"));
+            Assert.Equal("era_river_timber_quay", PackPrefabResolver.NormalizePropId("e0a10001e4b84d92a31c7f8e2b6f0001/era_river_timber_quay"));
+            Assert.Equal("civic_wte_plant", PackPrefabResolver.NormalizePropId("civic_wte_plant"));
+            Assert.Equal(string.Empty, PackPrefabResolver.NormalizePropId("sgiii:prop:Tree_01"));
+            Assert.Equal(string.Empty, PackPrefabResolver.NormalizePropId(null));
+            Assert.Equal(string.Empty, PackPrefabResolver.NormalizePropId(string.Empty));
+        }
+
+        [Fact]
+        public void OnlyKnownDlc1PropNamesPassTheRuntimeCatalogFilter()
+        {
+            Assert.True(PackPrefabResolver.IsKnownDlc1Prop("concrete_plant"));
+            Assert.True(PackPrefabResolver.IsKnownDlc1Prop("civic_logistics_hub"));
+            Assert.True(PackPrefabResolver.IsKnownDlc1Prop("era_steam_rail_depot"));
+            Assert.False(PackPrefabResolver.IsKnownDlc1Prop("Tree_01"));
+            Assert.False(PackPrefabResolver.IsKnownDlc1Prop("some_other_mod_prop"));
+            Assert.False(PackPrefabResolver.IsKnownDlc1Prop(string.Empty));
+        }
+
+        [Fact]
+        public void EraHintsDetectedOnlyFromVerifiedEraProps()
+        {
+            Assert.True(PackPrefabResolver.HasEraHints(new HashSet<string> { "timber_yard", "era_river_timber_quay" }));
+            Assert.True(PackPrefabResolver.HasEraHints(new HashSet<string> { "era_steam_rail_depot" }));
+            Assert.False(PackPrefabResolver.HasEraHints(new HashSet<string>(AllDlc1Props)));
+            Assert.False(PackPrefabResolver.HasEraHints(null));
+        }
+
+        [Fact]
+        public void ResolveReturnsFullRuntimeContentIdForBinding()
+        {
+            var loaded = new HashSet<string>
+            {
+                "c6f60001e4b84d92a31c7f8e2b6f0001/concrete_plant",
+                "c6f60001e4b84d92a31c7f8e2b6f0001/brickworks",
+                "e0a10001e4b84d92a31c7f8e2b6f0001/era_river_timber_quay"
+            };
+            PackPrefabBinding plant = PackPrefabResolver.Resolve(17, loaded);
+            Assert.Equal("c6f60001e4b84d92a31c7f8e2b6f0001/concrete_plant", plant.PropId);
+            PackPrefabBinding quay = PackPrefabResolver.Resolve(20, loaded, eraHintsLoaded: true);
+            Assert.Equal("e0a10001e4b84d92a31c7f8e2b6f0001/era_river_timber_quay", quay.PropId);
+            Assert.True(quay.IsEraPreferred);
+            Assert.True(PackPrefabResolver.HasEraHints(loaded));
+        }
+
+        [Fact]
         public void OutOfRangeSlotsAreNeverBound()
         {
             Assert.False(PackPrefabResolver.IsDlc1Slot(16));

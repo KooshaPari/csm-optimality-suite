@@ -70,6 +70,68 @@ namespace Csm.LogisticsMobility.Mod.NativeUI
             return dataOk || presetOk;
         }
 
+        /// <summary>
+        /// Verified runtime prop-catalog probe. Reads CSM's authoritative loaded-prop registry
+        /// (SGModManager.propIDs: private static readonly List&lt;string&gt;, confirmed via ilspycmd on
+        /// Assembly-CSharp.dll) by exact-name reflection. Each raw content id is normalized with
+        /// PackPrefabResolver.NormalizePropId and filtered to the verified DLC 1 known-prop set, so a
+        /// prop is only reported loaded when CSM actually registered it (disabled/missing packs never
+        /// appear in propIDs). No folder scanning or pack-name guessing is performed. Never throws:
+        /// any missing type/field or reflection fault returns an empty set and false era hints so the
+        /// caller falls back cleanly to vanilla placeholders.
+        /// </summary>
+        public static bool TryCollectLoadedPropIds(
+            Action<string> log,
+            out IReadOnlyCollection<string> loadedPropIds,
+            out bool eraHintsLoaded)
+        {
+            var ids = new HashSet<string>(StringComparer.Ordinal);
+            loadedPropIds = ids;
+            eraHintsLoaded = false;
+
+            try
+            {
+                Type? managerType = AccessTools.TypeByName("SGModManager");
+                FieldInfo? propIdsField = managerType == null
+                    ? null
+                    : AccessTools.Field(managerType, "propIDs");
+                object? raw = propIdsField?.GetValue(null);
+
+                if (!(raw is IEnumerable enumerable))
+                {
+                    log("[Service] SGModManager.propIDs unavailable; custom prefabs fall back to vanilla.");
+                    return false;
+                }
+
+                foreach (object? item in enumerable)
+                {
+                    if (item == null)
+                    {
+                        continue;
+                    }
+
+                    string contentId = item.ToString();
+                    string normalized = PackPrefabResolver.NormalizePropId(contentId);
+                    if (PackPrefabResolver.IsKnownDlc1Prop(normalized))
+                    {
+                        // Keep the verbatim content id CSM registered: ResolveProp matches full ids.
+                        ids.Add(contentId);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                log($"[Service] prop catalog probe fault ({ex.GetType().Name}); custom prefabs fall back to vanilla.");
+                loadedPropIds = Array.Empty<string>();
+                eraHintsLoaded = false;
+                return false;
+            }
+
+            eraHintsLoaded = PackPrefabResolver.HasEraHints(ids);
+            log($"[Service] runtime prop catalog: {ids.Count} verified DLC 1 prop(s) loaded; era hints {eraHintsLoaded}.");
+            return true;
+        }
+
         public void TrackLot(int lotIndex, int slot)
         {
             if (slot < FirstSlot || slot > LastSlot)

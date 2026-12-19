@@ -103,7 +103,10 @@ namespace Csm.LogisticsMobility.Mod
                 Log);
             if (Settings.EnableBuildBar)
             {
-                Services.TryRegister(Log);
+                // Live runtime prop catalog probe: only prefabs actually registered by CSM bind;
+                // disabled or missing packs yield an empty set and clean vanilla fallback.
+                NativeServiceRegistrar.TryCollectLoadedPropIds(Log, out var loadedPropIds, out bool eraHintsLoaded);
+                Services.TryRegister(Log, loadedPropIds, eraHintsLoaded);
                 BuildBar.TryRegister(Log);
             }
             NativeOverlaysRegistrar.TryRegisterOverlayButton(Log);

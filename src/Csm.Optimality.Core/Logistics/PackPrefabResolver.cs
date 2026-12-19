@@ -39,6 +39,9 @@ namespace Csm.Optimality.Core.Logistics
         public const int FirstSlot = 17;
         public const int LastSlot = 26;
 
+        public const string EraRiverTimberQuay = "era_river_timber_quay";
+        public const string EraSteamRailDepot = "era_steam_rail_depot";
+
         /// <summary>Verified prop content ids from assets/csm.pack.industry and assets/csm.civic.landmarks.</summary>
         private static readonly string[] Dlc1PropIds =
         {
@@ -56,11 +59,76 @@ namespace Csm.Optimality.Core.Logistics
         /// <summary>Era hints: slot 20 prefers a river timber quay, slot 26 a steam rail depot.</summary>
         private static readonly Dictionary<int, string> EraPropHints = new Dictionary<int, string>
         {
-            { 20, "era_river_timber_quay" },
-            { 26, "era_steam_rail_depot" }
+            { 20, EraRiverTimberQuay },
+            { 26, EraSteamRailDepot }
         };
 
         public static bool IsDlc1Slot(int slot) => slot >= FirstSlot && slot <= LastSlot;
+
+        /// <summary>
+        /// Normalizes one raw runtime content id from SGModManager.propIDs into the bare prop name
+        /// used by this resolver. Verified CSM runtime formats (ilspycmd on Assembly-CSharp.dll):
+        /// custom props register as SGModPackage.ContentID == "&lt;mod manifest id&gt;/&lt;item name&gt;"
+        /// via SGModManager.AddProp; vanilla props are "sgiii:prop:&lt;name&gt;". Only custom ids are
+        /// accepted here; vanilla ids and anything outside the verified known set are discarded.
+        /// </summary>
+        public static string NormalizePropId(string? rawId)
+        {
+            if (string.IsNullOrEmpty(rawId))
+            {
+                return string.Empty;
+            }
+
+            string id = rawId!;
+            if (id.StartsWith("sgiii:", StringComparison.Ordinal))
+            {
+                return string.Empty;
+            }
+
+            int slash = id.LastIndexOf('/');
+            return slash >= 0 ? id.Substring(slash + 1) : id;
+        }
+
+        /// <summary>True only for a verified DLC 1 baseline or era-hint prop name.</summary>
+        public static bool IsKnownDlc1Prop(string normalizedId)
+        {
+            if (string.IsNullOrEmpty(normalizedId))
+            {
+                return false;
+            }
+
+            for (int i = 0; i < Dlc1PropIds.Length; i++)
+            {
+                if (string.Equals(Dlc1PropIds[i], normalizedId, StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+
+            return string.Equals(EraRiverTimberQuay, normalizedId, StringComparison.Ordinal)
+                || string.Equals(EraSteamRailDepot, normalizedId, StringComparison.Ordinal);
+        }
+
+        /// <summary>True when an era-hint prefab is present in the verified loaded prop set.</summary>
+        public static bool HasEraHints(IReadOnlyCollection<string>? normalizedIds)
+        {
+            if (normalizedIds == null)
+            {
+                return false;
+            }
+
+            foreach (string id in normalizedIds)
+            {
+                string normalized = NormalizePropId(id);
+                if (string.Equals(EraRiverTimberQuay, normalized, StringComparison.Ordinal)
+                    || string.Equals(EraSteamRailDepot, normalized, StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
 
         /// <summary>
         /// Returns the verified baseline prop id for a DLC 1 slot, or empty when the slot is out of
@@ -97,34 +165,43 @@ namespace Csm.Optimality.Core.Logistics
                 return new PackPrefabBinding(slot, string.Empty);
             }
 
-            if (eraHintsLoaded && EraPropHints.TryGetValue(slot, out string? hint) && hint != null && Contains(loadedPropIds, hint))
+            if (eraHintsLoaded && EraPropHints.TryGetValue(slot, out string? hint) && hint != null)
             {
-                return new PackPrefabBinding(slot, hint, true);
+                string eraId = FindLoaded(loadedPropIds, hint);
+                if (!string.IsNullOrEmpty(eraId))
+                {
+                    return new PackPrefabBinding(slot, eraId, true);
+                }
             }
 
             string baseline = BaselinePropIdFor(slot);
-            return Contains(loadedPropIds, baseline)
-                ? new PackPrefabBinding(slot, baseline)
+            string baselineId = FindLoaded(loadedPropIds, baseline);
+            return !string.IsNullOrEmpty(baselineId)
+                ? new PackPrefabBinding(slot, baselineId)
                 : new PackPrefabBinding(slot, string.Empty);
         }
 
-        /// <summary>Ordinal, case-sensitive membership test. Callers normalize ids before resolution.</summary>
-        private static bool Contains(IReadOnlyCollection<string> ids, string target)
+        /// <summary>
+        /// Finds the loaded entry whose normalized prop name equals <paramref name="target"/>.
+        /// Returns the entry verbatim so the runtime host can bind with the exact content id CSM
+        /// registered (e.g. "&lt;mod manifest id&gt;/concrete_plant"); bare test ids pass through.
+        /// </summary>
+        private static string FindLoaded(IReadOnlyCollection<string> ids, string target)
         {
             if (string.IsNullOrEmpty(target))
             {
-                return false;
+                return string.Empty;
             }
 
             foreach (string id in ids)
             {
-                if (string.Equals(id, target, StringComparison.Ordinal))
+                if (string.Equals(NormalizePropId(id), target, StringComparison.Ordinal))
                 {
-                    return true;
+                    return id ?? string.Empty;
                 }
             }
 
-            return false;
+            return string.Empty;
         }
     }
 }
