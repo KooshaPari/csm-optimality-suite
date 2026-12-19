@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
@@ -72,6 +72,8 @@ namespace Csm.StatecraftPulse.Mod
         private int _lastElectionCount;
         private long _lastCrossDlcHeadlineMs;
         private ShortageSeverity _lastCrossDlcSeverity = ShortageSeverity.None;
+        private int _lastCivisWarfareSeverityBp;
+        private long _lastCivisWarfareHeadlineMs;
 
         /// <summary>
         /// Collects verified DLC 2 Pack A civic prop ids from SGModManager.propIDs. Falls back to an
@@ -147,6 +149,9 @@ namespace Csm.StatecraftPulse.Mod
             CrossModBus.ClearCityStatecraftGovernance();
             _lastCrossDlcHeadlineMs = 0L;
             _lastCrossDlcSeverity = ShortageSeverity.None;
+            _lastCivisWarfareSeverityBp = 0;
+            _lastCivisWarfareHeadlineMs = 0L;
+            CrossModBus.ClearCityCivisWarfare();
 
             DisposeSceneRunner();
             _diagnosticsUi?.Dispose();
@@ -407,6 +412,7 @@ namespace Csm.StatecraftPulse.Mod
                 }
 
                 ApplyCrossDlcLogisticsFeedback(isMonthTick);
+                ApplyCivisWarfareFeedback(isMonthTick);
                 LatestCausalAlerts = CausalAnalyzer.Analyze(macro, Engine.State);
                 LatestSnapshot = new CityPulseSnapshot(
                     macro,
@@ -568,6 +574,55 @@ namespace Csm.StatecraftPulse.Mod
         }
 
         /// <summary>
+        /// Civis warfare -&gt; DLC 2 monthly feedback. Applies bounded unrest/approval deltas from
+        /// ComputeWarfareImpact and publishes a cooldown-throttled mobilization headline only when
+        /// conflict severity reaches the war threshold. Neutral snapshots are strict no-ops.
+        /// </summary>
+        private void ApplyCivisWarfareFeedback(bool isMonthTick)
+        {
+            if (!isMonthTick || Engine == null) return;
+            CivisWarfareBusSnapshot warfare = CrossModBus.GetCivisWarfareSnapshot();
+            WarfareCivicImpact impact = CrossDlcFeedbackEngine.ComputeWarfareImpact(warfare);
+            if (impact.UnrestDeltaBp == 0 && impact.ApprovalDeltaBp == 0)
+            {
+                _lastCivisWarfareSeverityBp = warfare.ActiveConflictSeverityBp;
+                return;
+            }
+
+            int unrestAfter = Math.Clamp(Engine.State.UnrestScoreBp + impact.UnrestDeltaBp, 0, 10000);
+            Engine.State.UnrestScoreBp = unrestAfter;
+            Engine.State.UnrestLevel = StatecraftEngine.ClassifyUnrest(unrestAfter);
+
+            ApprovalBreakdown current = Engine.State.Approval;
+            int approvalAfter = Math.Clamp(current.TotalApprovalBp + impact.ApprovalDeltaBp, 0, 10000);
+            int approvalShift = approvalAfter - current.TotalApprovalBp;
+            if (approvalShift != 0)
+            {
+                Engine.State.Approval = new ApprovalBreakdown(
+                    current.BaseApprovalBp,
+                    current.EconomyFactorBp,
+                    current.TaxBurdenFactorBp,
+                    current.InflationFactorBp,
+                    current.QualityOfLifeFactorBp,
+                    current.HousingAffordabilityFactorBp + approvalShift,
+                    current.SecurityFactorBp,
+                    current.InequalityFactorBp,
+                    current.PolicyAlignmentFactorBp);
+            }
+
+            long nowMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            if (CrossDlcFeedbackEngine.ShouldPublishWarfareHeadline(
+                    _lastCivisWarfareSeverityBp, warfare.ActiveConflictSeverityBp,
+                    nowMs, _lastCivisWarfareHeadlineMs, 300000L))
+            {
+                string key = $"mod.statecraft.crossdlc.civiswarfare.{warfare.UpdatedAtUnixMs}";
+                StatecraftNativeInspectorPatches.PublishNewsStory(key, impact.Headline);
+                _lastCivisWarfareHeadlineMs = nowMs;
+            }
+            _lastCivisWarfareSeverityBp = warfare.ActiveConflictSeverityBp;
+        }
+
+        /// <summary>
         /// DLC 2 -&gt; DLC 3 governance publication: approval, unrest, active era, and the bounded
         /// maturity growth impact derived by the pure CrossDlcFeedbackEngine.
         /// </summary>
@@ -615,7 +670,12 @@ namespace Csm.StatecraftPulse.Mod
             string governanceJson = governance.HasValue
                 ? $"{{\"approvalBp\":{governance.Value.ApprovalBp},\"unrestScoreBp\":{governance.Value.UnrestScoreBp},\"activeEra\":{(int)governance.Value.ActiveEra},\"maturityPressureBp\":{governance.Value.MaturityPressureBp},\"growthThrottled\":{(governance.Value.HighUnrestGrowthThrottle ? "true" : "false")}}}"
                 : "null";
-            return $"{{\"logistics\":{logisticsJson},\"governance\":{governanceJson}}}";
+            CivisWarfareBusSnapshot warfare = CrossModBus.GetCivisWarfareSnapshot();
+            string warfareJson = $"{{\"diplomacyState\":{CivicPulseTcpServer.JsonEscape(warfare.DiplomacyState)}," +
+                $"\"conflictSeverityBp\":{warfare.ActiveConflictSeverityBp.ToString(CultureInfo.InvariantCulture)}," +
+                $"\"supplyDemandUnits\":{warfare.SupplyDemandUnits.ToString(CultureInfo.InvariantCulture)}," +
+                $"\"mobilizedRatioBp\":{warfare.MobilizedRatioBp.ToString(CultureInfo.InvariantCulture)}}}";
+            return $"{{\"logistics\":{logisticsJson},\"governance\":{governanceJson},\"civisWarfare\":{warfareJson}}}";
         }
         private static string BuildCausalJson(IReadOnlyList<CausalChain> chains)
         {

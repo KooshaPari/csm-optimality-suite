@@ -124,6 +124,18 @@ namespace Csm.Optimality.Shared
 
         public static CivisWarfareBusSnapshot Neutral =>
             new CivisWarfareBusSnapshot(0, 0L, 0, "Peace", 0L);
+
+        /// <summary>
+        /// Implicit projection into the pure-Core DTO consumed by CrossDlcFeedbackEngine.ComputeWarfareImpact.
+        /// Keeps Core Unity/Shared-free while allowing direct call sites on the bus snapshot.
+        /// </summary>
+        public static implicit operator WarfareBusInput(CivisWarfareBusSnapshot snapshot) =>
+            new WarfareBusInput(
+                snapshot.ActiveConflictSeverityBp,
+                snapshot.SupplyDemandUnits,
+                snapshot.MobilizedRatioBp,
+                snapshot.DiplomacyState,
+                snapshot.UpdatedAtUnixMs);
     }
 
     /// <summary>Cross-DLC era logistics snapshot published by DLC 1 for DLC 2/3.</summary>

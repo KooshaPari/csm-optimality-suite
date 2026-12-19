@@ -155,6 +155,7 @@ def make_statecraft_summary(snapshot: Dict[str, Any]) -> Dict[str, Any]:
 
 def make_cross_dlc(
     *,
+    civis_warfare: Optional[Dict[str, Any]] = None,
     era: int = 3,
     severity: str = "Severe",
     unrest_delta_bp: int = 640,
@@ -179,6 +180,12 @@ def make_cross_dlc(
             "activeEra": era,
             "maturityPressureBp": maturity_pressure_bp,
             "growthThrottled": growth_throttled,
+        },
+        "civisWarfare": civis_warfare or {
+            "diplomacyState": "Peace",
+            "conflictSeverityBp": 0,
+            "supplyDemandUnits": 0,
+            "mobilizedRatioBp": 0,
         },
     }
 
@@ -854,6 +861,43 @@ class TestCrossDlcFeedback(unittest.TestCase):
         compact = t.to_compact_dict()
         self.assertEqual(compact["cross_dlc"]["shortageAlerts"], "Critical")
         self.assertTrue(compact["cross_dlc"]["growthThrottled"])
+
+
+    def test_civis_warfare_absent_defaults_to_peace(self) -> None:
+        payload = make_cross_dlc()
+        payload.pop("civisWarfare", None)
+        snapshot = make_snapshot()
+        snapshot["crossDlc"] = payload
+        t = ca.normalize_telemetry(snapshot)
+        self.assertEqual(t.civis_warfare_diplomacy_state, "Peace")
+        self.assertEqual(t.civis_warfare_conflict_severity_bp, 0)
+        compact = t.to_compact_dict()
+        self.assertEqual(compact["cross_dlc"]["civisWarfare"]["diplomacyState"], "Peace")
+
+    def test_civis_warfare_active_normalization_and_dashboard(self) -> None:
+        self.server.state.set_scenario(
+            make_snapshot(),
+            cross_dlc=make_cross_dlc(
+                civis_warfare={
+                    "diplomacyState": "War",
+                    "conflictSeverityBp": 6250,
+                    "supplyDemandUnits": 4200,
+                    "mobilizedRatioBp": 4800,
+                }
+            ),
+        )
+        client = ca.CivicPulseClient(self.server.url, transport="mcp")
+        t = client.fetch_telemetry()
+        self.assertEqual(t.civis_warfare_diplomacy_state, "War")
+        self.assertEqual(t.civis_warfare_conflict_severity_bp, 6250)
+        self.assertEqual(t.civis_warfare_supply_demand_units, 4200)
+        self.assertEqual(t.civis_warfare_mobilized_ratio_bp, 4800)
+        compact = t.to_compact_dict()
+        self.assertEqual(compact["cross_dlc"]["civisWarfare"]["conflictSeverityBp"], 6250)
+        health = client.health()
+        dashboard = ca.render_status_dashboard(health, t)
+        self.assertIn("Civis Warfare:", dashboard)
+        self.assertIn("Supply Draw: 4200 units", dashboard)
 
 
 if __name__ == "__main__":

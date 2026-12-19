@@ -36,6 +36,59 @@ namespace Csm.Optimality.Core.CrossDlc
         }
     }
 
+    /// <summary>
+    /// Pure-Core mirror of the shared CivisWarfareBusSnapshot. Core stays Unity/Shared-free; the
+    /// Shared bus struct exposes an implicit conversion to this type so consumers can call
+    /// ComputeWarfareImpact(CrossModBus.GetCivisWarfareSnapshot()) directly.
+    /// </summary>
+    public readonly struct WarfareBusInput
+    {
+        public int ActiveConflictSeverityBp { get; }
+        public long SupplyDemandUnits { get; }
+        public int MobilizedRatioBp { get; }
+        public string DiplomacyState { get; }
+        public long UpdatedAtUnixMs { get; }
+
+        public WarfareBusInput(
+            int activeConflictSeverityBp,
+            long supplyDemandUnits,
+            int mobilizedRatioBp,
+            string diplomacyState,
+            long updatedAtUnixMs)
+        {
+            ActiveConflictSeverityBp = Math.Min(10000, Math.Max(0, activeConflictSeverityBp));
+            SupplyDemandUnits = supplyDemandUnits;
+            MobilizedRatioBp = Math.Min(10000, Math.Max(0, mobilizedRatioBp));
+            DiplomacyState = string.IsNullOrEmpty(diplomacyState) ? "Peace" : diplomacyState;
+            UpdatedAtUnixMs = updatedAtUnixMs;
+        }
+
+        public static WarfareBusInput Neutral => new WarfareBusInput(0, 0L, 0, "Peace", 0L);
+    }
+
+    /// <summary>Immutable Civis warfare -&gt; DLC 1/2 causal impact result.</summary>
+    public readonly struct WarfareCivicImpact
+    {
+        public int UnrestDeltaBp { get; }
+        public int ApprovalDeltaBp { get; }
+        public long LogisticsSupplyDrawUnits { get; }
+        public string Headline { get; }
+
+        public WarfareCivicImpact(
+            int unrestDeltaBp,
+            int approvalDeltaBp,
+            long logisticsSupplyDrawUnits,
+            string headline)
+        {
+            UnrestDeltaBp = unrestDeltaBp;
+            ApprovalDeltaBp = approvalDeltaBp;
+            LogisticsSupplyDrawUnits = logisticsSupplyDrawUnits;
+            Headline = headline ?? string.Empty;
+        }
+
+        public static WarfareCivicImpact Zero => new WarfareCivicImpact(0, 0, 0L, string.Empty);
+    }
+
     /// <summary>Immutable DLC 2 -&gt; DLC 3 governance maturity result.</summary>
     public readonly struct GovernanceMaturityImpact
     {
@@ -51,8 +104,8 @@ namespace Csm.Optimality.Core.CrossDlc
 
     /// <summary>
     /// Pure deterministic bidirectional feedback core linking DLC 1 construction/material gates,
-    /// DLC 2 Statecraft unrest/approval, and DLC 3 district maturity growth. No Unity dependency;
-    /// targets net8.0 + netstandard2.1 with C# 9 language rules.
+    /// Civis warfare/diplomacy pressure, DLC 2 Statecraft unrest/approval, and DLC 3 district maturity growth.
+    /// No Unity dependency; targets net8.0 + netstandard2.1 with C# 9 language rules.
     /// </summary>
     public static class CrossDlcFeedbackEngine
     {
@@ -61,6 +114,10 @@ namespace Csm.Optimality.Core.CrossDlc
         public const int MinMaturityPressureBp = -600;
         public const int MaxMaturityPressureBp = 300;
         public const int CriticalUnrestThresholdBp = 7500;
+        public const int MaxWarfareUnrestDeltaBp = 900;
+        public const int MinWarfareApprovalDeltaBp = -600;
+        public const long MaxWarfareSupplyDrawUnits = 500000L;
+        public const int WarMobilizationHeadlineThresholdBp = 5000;
 
         /// <summary>
         /// DLC 1 -&gt; DLC 2. Converts stalled builds / material deficits into bounded civic impact
@@ -105,6 +162,49 @@ namespace Csm.Optimality.Core.CrossDlc
                 : $"Restore {goods} bottlenecked material chain(s) ({deficit} units) via Outside Connections freight.";
             return new ShortageCivicImpact(unrest, approval, severity, headline, recommendation);
         }
+
+        /// <summary>
+        /// Civis warfare -&gt; DLC 1/2. Converts active conflict severity, supply-demand pressure and
+        /// mobilization ratio into bounded unrest/approval deltas and a bounded logistics supply draw.
+        /// Peace with zero demand is a strict no-op; a zero-severity nonzero-demand state is treated as
+        /// tension for supply while keeping civic deltas zero. All bounds are deterministic and clamped.
+        /// </summary>
+        public static WarfareCivicImpact ComputeWarfareImpact(WarfareBusInput warfare)
+        {
+            int severity = Clamp(warfare.ActiveConflictSeverityBp, 0, 10000);
+            int mobilized = Clamp(warfare.MobilizedRatioBp, 0, 10000);
+            long demand = Math.Max(0L, warfare.SupplyDemandUnits);
+            string diplomacy = string.IsNullOrEmpty(warfare.DiplomacyState) ? "Peace" : warfare.DiplomacyState;
+
+            if (severity == 0 && demand == 0L)
+            {
+                return WarfareCivicImpact.Zero;
+            }
+
+            // Unified pressure: severity dominates, supply pressure adds a bounded log-scaled term,
+            // mobilization contributes a smaller amplification. Deterministic across frameworks.
+            long supplyTerm = demand > 0L ? Math.Min(1000L, (long)Math.Floor(Math.Log10(demand + 1.0)) * 100L) : 0L;
+            long raw = (long)severity + supplyTerm + (long)mobilized / 20L;
+
+            int unrest = Clamp((int)Math.Min(raw, int.MaxValue), 0, MaxWarfareUnrestDeltaBp);
+            int approval = -Clamp((int)Math.Min(raw / 2L, int.MaxValue), 0, -MinWarfareApprovalDeltaBp);
+            long draw = demand > 0L
+                ? Math.Min(MaxWarfareSupplyDrawUnits, demand)
+                : Math.Min(MaxWarfareSupplyDrawUnits, (long)severity * 50L + (long)mobilized * 10L);
+
+            string headline = severity >= WarMobilizationHeadlineThresholdBp
+                ? $"War Mobilization: {diplomacy} - severity {severity / 100}% consumes {draw} supply units."
+                : string.Empty;
+            return new WarfareCivicImpact(unrest, approval, draw, headline);
+        }
+
+        /// <summary>Convenience overload for the shared bus snapshot shape.</summary>
+        public static WarfareCivicImpact ComputeWarfareImpact(
+            int activeConflictSeverityBp,
+            long supplyDemandUnits,
+            int mobilizedRatioBp,
+            string diplomacyState) => ComputeWarfareImpact(new WarfareBusInput(
+                activeConflictSeverityBp, supplyDemandUnits, mobilizedRatioBp, diplomacyState, 0L));
 
         /// <summary>
         /// DLC 2 -&gt; DLC 3. High unrest throttles fast upzoning pressure; stable civic life gives a
@@ -174,6 +274,29 @@ namespace Csm.Optimality.Core.CrossDlc
             }
 
             bool escalated = current > previous;
+            bool cooldownExpired = lastPublishedUnixMs <= 0L ||
+                                   nowUnixMs - lastPublishedUnixMs >= Math.Max(0L, cooldownMs);
+            return escalated || cooldownExpired;
+        }
+
+        /// <summary>
+        /// Cooldown-throttled causal headline gate for Civis warfare mobilization. Only active
+        /// conflicts at or above the mobilization threshold publish, and only on escalation or
+        /// after the cooldown window elapses.
+        /// </summary>
+        public static bool ShouldPublishWarfareHeadline(
+            int previousSeverityBp,
+            int currentSeverityBp,
+            long nowUnixMs,
+            long lastPublishedUnixMs,
+            long cooldownMs)
+        {
+            if (currentSeverityBp < WarMobilizationHeadlineThresholdBp)
+            {
+                return false;
+            }
+
+            bool escalated = currentSeverityBp > previousSeverityBp;
             bool cooldownExpired = lastPublishedUnixMs <= 0L ||
                                    nowUnixMs - lastPublishedUnixMs >= Math.Max(0L, cooldownMs);
             return escalated || cooldownExpired;

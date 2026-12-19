@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using Csm.LogisticsMobility.Mod.Construction;
@@ -39,6 +39,8 @@ namespace Csm.LogisticsMobility.Mod
         private bool _eventsSubscribed;
         private long _passTick;
         private EraLogisticsBusSnapshot? _lastEraLogistics;
+        private WarfareCivicImpact _lastWarfareImpact;
+        private CivisWarfareBusSnapshot _lastCivisWarfare = CivisWarfareBusSnapshot.Neutral;
         private readonly List<int> _lotIdBuffer = new List<int>(64);
 
         public LogisticsMobilityMod()
@@ -123,7 +125,10 @@ namespace Csm.LogisticsMobility.Mod
             NativeOverlaysRegistrar.ClearScores();
             NativeOverlaysRegistrar.ResetButtonRegistration();
             CrossModBus.ClearCityEraLogistics();
+            CrossModBus.ClearCityCivisWarfare();
             _lastEraLogistics = null;
+            _lastWarfareImpact = WarfareCivicImpact.Zero;
+            _lastCivisWarfare = CivisWarfareBusSnapshot.Neutral;
         }
 
         public override void OnSettingsUI(SGModSettingsUI ui)
@@ -187,6 +192,7 @@ namespace Csm.LogisticsMobility.Mod
             ui.AddText($"Current Era: {CurrentEra}  |  Allowed Outside Modes: {GetAllowedOutsideModeSummary()}");
             ui.AddText("Cross-DLC: " + GetEraBadgeText());
             ui.AddText("Cross-DLC Impact: " + GetCrossDlcImpactSummary());
+            ui.AddText("Civis Warfare: " + GetWarfareSummary());
         }
 
         /// <summary>
@@ -215,6 +221,8 @@ namespace Csm.LogisticsMobility.Mod
                 }
                 if (lotGoods > goods) goods = lotGoods;
             }
+
+            ReadCivisWarfareForLogistics();
 
             ShortageCivicImpact impact = CrossDlcFeedbackEngine.ComputeShortageCivicImpact(
                 deferred, goods, deficit, CurrentEra);
@@ -263,6 +271,29 @@ namespace Csm.LogisticsMobility.Mod
             }
             return $"{snap.Value.Severity}: unrest {snap.Value.UnrestDeltaBp:+0;-0;0} bp, approval {snap.Value.ApprovalDeltaBp:+0;-0;0} bp";
         }
+        /// <summary>
+        /// Reads the Civis warfare bus on the periodic logistics tick. War mobilization adds a
+        /// bounded supply draw to the logistics readout; Neutral/absent snapshots are strict no-ops.
+        /// </summary>
+        private void ReadCivisWarfareForLogistics()
+        {
+            CivisWarfareBusSnapshot snap = CrossModBus.GetCivisWarfareSnapshot();
+            _lastCivisWarfare = snap;
+            _lastWarfareImpact = CrossDlcFeedbackEngine.ComputeWarfareImpact(snap);
+        }
+
+        private string GetWarfareSummary()
+        {
+            CivisWarfareBusSnapshot snap = _lastCivisWarfare;
+            if (snap.ActiveConflictSeverityBp == 0 && snap.SupplyDemandUnits == 0L)
+            {
+                return $"Neutral ({snap.DiplomacyState}); no supply impact.";
+            }
+            return $"{snap.DiplomacyState}: severity {snap.ActiveConflictSeverityBp} bp, " +
+                   $"draw {_lastWarfareImpact.LogisticsSupplyDrawUnits} units, " +
+                   $"unrest {_lastWarfareImpact.UnrestDeltaBp:+0;-0;0} bp";
+        }
+
         private void RefreshEraState()
         {
             CurrentEra = EraProgressionEngine.ResolveStartingEra(

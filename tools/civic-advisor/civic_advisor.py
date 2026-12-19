@@ -264,6 +264,11 @@ class CityTelemetry:
     cross_dlc_unrest_score_bp: int = 0
     cross_dlc_maturity_pressure_bp: int = 0
     cross_dlc_growth_throttled: bool = False
+    # Optional Civis warfare bus payload (civisWarfare in /api/v1/cross-dlc).
+    civis_warfare_diplomacy_state: str = "Peace"
+    civis_warfare_conflict_severity_bp: int = 0
+    civis_warfare_supply_demand_units: int = 0
+    civis_warfare_mobilized_ratio_bp: int = 0
 
     causal_alerts: List[CausalAlert] = field(default_factory=list)
 
@@ -334,6 +339,12 @@ class CityTelemetry:
                 "maturityPressureBp": self.cross_dlc_maturity_pressure_bp,
                 "growthThrottled": self.cross_dlc_growth_throttled,
                 "eraStatus": {"era": self.cross_dlc_era, "linked": self.cross_dlc_linked},
+                "civisWarfare": {
+                    "diplomacyState": self.civis_warfare_diplomacy_state,
+                    "conflictSeverityBp": self.civis_warfare_conflict_severity_bp,
+                    "supplyDemandUnits": self.civis_warfare_supply_demand_units,
+                    "mobilizedRatioBp": self.civis_warfare_mobilized_ratio_bp,
+                },
             },
             "top_causal_alerts": [
                 {
@@ -504,6 +515,15 @@ def normalize_telemetry(
     cross_unrest_score_bp = _as_int(governance.get("unrestScoreBp"), 0)
     cross_maturity_bp = _as_int(governance.get("maturityPressureBp"), 0)
     cross_throttled = _as_bool(governance.get("growthThrottled"), False)
+    civis_warfare = _as_dict(cross.get("civisWarfare"))
+    cw_diplomacy = _as_str(civis_warfare.get("diplomacyState"), "Peace") or "Peace"
+    cw_severity = _as_int(civis_warfare.get("conflictSeverityBp"), 0)
+    cw_supply = _as_int(civis_warfare.get("supplyDemandUnits"), 0)
+    cw_mobilized = _as_int(civis_warfare.get("mobilizedRatioBp"), 0)
+    # Reflect a mobilized conflict as at-war for advisor copy when no explicit warfare block exists.
+    if cw_severity >= 5000 and not at_war:
+        at_war = True
+        war_count = max(war_count, 1)
 
     gov_type = _as_str(sc_summary.get("governmentType") or sc.get("governmentType"), "Unknown")
     gov_name = _as_str(sc_summary.get("governmentTypeName") or sc.get("governmentTypeName"), gov_type)
@@ -585,6 +605,10 @@ def normalize_telemetry(
         cross_dlc_unrest_score_bp=cross_unrest_score_bp,
         cross_dlc_maturity_pressure_bp=cross_maturity_bp,
         cross_dlc_growth_throttled=cross_throttled,
+        civis_warfare_diplomacy_state=cw_diplomacy,
+        civis_warfare_conflict_severity_bp=cw_severity,
+        civis_warfare_supply_demand_units=cw_supply,
+        civis_warfare_mobilized_ratio_bp=cw_mobilized,
         causal_alerts=alerts,
     )
 
@@ -766,6 +790,20 @@ class CivicPulseClient:
             )
             telemetry.cross_dlc_growth_throttled = _as_bool(
                 governance.get("growthThrottled"), False
+            )
+        warfare = _as_dict(cross.get("civisWarfare"))
+        if warfare:
+            telemetry.civis_warfare_diplomacy_state = _as_str(
+                warfare.get("diplomacyState"), "Peace"
+            ) or "Peace"
+            telemetry.civis_warfare_conflict_severity_bp = _as_int(
+                warfare.get("conflictSeverityBp"), 0
+            )
+            telemetry.civis_warfare_supply_demand_units = _as_int(
+                warfare.get("supplyDemandUnits"), 0
+            )
+            telemetry.civis_warfare_mobilized_ratio_bp = _as_int(
+                warfare.get("mobilizedRatioBp"), 0
             )
         return telemetry
 
@@ -1332,6 +1370,14 @@ def render_status_dashboard(
         lines.append(
             f"  Cross-DLC: {era_label:<10} Shortage: {shortage:<10} "
             f"Growth: {throttle} ({telemetry.cross_dlc_maturity_pressure_bp:+d} bp)"
+        )
+    if (telemetry.civis_warfare_conflict_severity_bp > 0
+            or telemetry.civis_warfare_supply_demand_units > 0):
+        lines.append(
+            f"  Civis Warfare: {telemetry.civis_warfare_diplomacy_state:<10} "
+            f"Severity: {telemetry.civis_warfare_conflict_severity_bp} bp  "
+            f"Supply Draw: {telemetry.civis_warfare_supply_demand_units} units  "
+            f"Mobilized: {telemetry.civis_warfare_mobilized_ratio_bp / 100.0:.0f}%"
         )
     lines.append(
         f"  Grid:     Power {telemetry.power_rel:4.1f}% | Water {telemetry.water_rel:4.1f}% | "

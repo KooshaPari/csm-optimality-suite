@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using Csm.Optimality.Core.CivicPulse;
 using Csm.Optimality.Core.CrossDlc;
 using Csm.Optimality.Core.Eras;
@@ -160,6 +160,76 @@ namespace Csm.Optimality.Core.Tests
             CrossModBus.ClearCityStatecraftGovernance();
             Assert.False(CrossModBus.GetEraLogisticsSnapshot().HasValue);
             Assert.False(CrossModBus.GetStatecraftGovernanceSnapshot().HasValue);
+        }
+
+        [Fact]
+        public void Warfare_NeutralZeroOp()
+        {
+            WarfareCivicImpact impact = CrossDlcFeedbackEngine.ComputeWarfareImpact(
+                new WarfareBusInput(0, 0L, 0, "Peace", 0L));
+            Assert.Equal(0, impact.UnrestDeltaBp);
+            Assert.Equal(0, impact.ApprovalDeltaBp);
+            Assert.Equal(0L, impact.LogisticsSupplyDrawUnits);
+            Assert.Equal(string.Empty, impact.Headline);
+        }
+
+        [Fact]
+        public void Warfare_TensionBoundedDeltas()
+        {
+            WarfareCivicImpact impact = CrossDlcFeedbackEngine.ComputeWarfareImpact(
+                new WarfareBusInput(3000, 250L, 2000, "Tension", 5L));
+            Assert.InRange(impact.UnrestDeltaBp, 0, CrossDlcFeedbackEngine.MaxWarfareUnrestDeltaBp);
+            Assert.InRange(impact.ApprovalDeltaBp, CrossDlcFeedbackEngine.MinWarfareApprovalDeltaBp, 0);
+            Assert.Equal(250L, impact.LogisticsSupplyDrawUnits);
+            Assert.Equal(string.Empty, impact.Headline);
+        }
+
+        [Fact]
+        public void Warfare_WarMobilizationDeterministicHeadlineAndSaturation()
+        {
+            WarfareBusInput input = new WarfareBusInput(9000, long.MaxValue, 10000, "War", 7L);
+            WarfareCivicImpact a = CrossDlcFeedbackEngine.ComputeWarfareImpact(input);
+            WarfareCivicImpact b = CrossDlcFeedbackEngine.ComputeWarfareImpact(input);
+            Assert.Equal(CrossDlcFeedbackEngine.MaxWarfareUnrestDeltaBp, a.UnrestDeltaBp);
+            Assert.Equal(CrossDlcFeedbackEngine.MinWarfareApprovalDeltaBp, a.ApprovalDeltaBp);
+            Assert.Equal(CrossDlcFeedbackEngine.MaxWarfareSupplyDrawUnits, a.LogisticsSupplyDrawUnits);
+            Assert.Equal(a.Headline, b.Headline);
+            Assert.Contains("War Mobilization: War", a.Headline);
+        }
+
+        [Fact]
+        public void Warfare_HeadlineCooldownThrottlesRepeats()
+        {
+            Assert.True(CrossDlcFeedbackEngine.ShouldPublishWarfareHeadline(
+                0, 6000, 100000L, 0L, 300000L));
+            Assert.False(CrossDlcFeedbackEngine.ShouldPublishWarfareHeadline(
+                6000, 6000, 100001L, 100000L, 300000L));
+            Assert.True(CrossDlcFeedbackEngine.ShouldPublishWarfareHeadline(
+                6000, 6000, 400001L, 100000L, 300000L));
+            Assert.False(CrossDlcFeedbackEngine.ShouldPublishWarfareHeadline(
+                6000, 4000, 400001L, 100000L, 300000L));
+        }
+
+        [Fact]
+        public void CrossModBus_CivisWarfareSnapshotIntegration()
+        {
+            CrossModBus.ClearCityCivisWarfare();
+            Assert.Equal("Peace", CrossModBus.GetCivisWarfareSnapshot().DiplomacyState);
+
+            var warfare = new CivisWarfareBusSnapshot(6250, 340L, 4200, "War", 1700000000123L);
+            CrossModBus.PublishCivisWarfare(warfare);
+            CivisWarfareBusSnapshot read = CrossModBus.GetCivisWarfareSnapshot();
+            Assert.Equal(6250, read.ActiveConflictSeverityBp);
+            Assert.Equal(340L, read.SupplyDemandUnits);
+
+            // Implicit Shared -> Core projection feeds the pure engine directly.
+            WarfareCivicImpact impact = CrossDlcFeedbackEngine.ComputeWarfareImpact(read);
+            Assert.InRange(impact.UnrestDeltaBp, 0, CrossDlcFeedbackEngine.MaxWarfareUnrestDeltaBp);
+            Assert.Equal(340L, impact.LogisticsSupplyDrawUnits);
+            Assert.Contains("War Mobilization: War", impact.Headline);
+
+            CrossModBus.ClearCityCivisWarfare();
+            Assert.Equal(0, CrossModBus.GetCivisWarfareSnapshot().ActiveConflictSeverityBp);
         }
 
         [Fact]
