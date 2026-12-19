@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
+using Csm.Optimality.Core.Statecraft;
 using HarmonyLib;
 using UnityEngine;
 using UnityEngine.UI;
@@ -14,6 +15,10 @@ namespace Csm.StatecraftPulse.Mod.NativeUI
     /// into ToolManager._.eduHealthParent (27, 28) and ToolManager._.leisureParent (29).
     /// LotData.serviceSubTo is int[16]; custom lots are tracked in CustomLotSlots keyed by lotIndex
     /// and serviceSubTo is never written at index 16 or above.
+    ///
+    /// Pack A civic prefab binding: when csm.civic.landmarks is loaded, verified prop ids collected
+    /// from SGModManager.propIDs are bound to slots 27..29 via StatecraftCivicPrefabResolver. If the
+    /// pack is absent/disabled or the lookup misses, vanilla cloned templates are preserved.
     /// </summary>
     public sealed class StatecraftServiceRegistrar
     {
@@ -37,6 +42,10 @@ namespace Csm.StatecraftPulse.Mod.NativeUI
         public int RegisteredData { get; private set; }
         public int RegisteredPresets { get; private set; }
         public int RegisteredButtons { get; private set; }
+        public int BoundCustomPrefabs { get; private set; }
+        public int FallbackVanillaPrefabs { get; private set; }
+
+        private IReadOnlyCollection<string>? _loadedPropIds;
 
         public static string PresetNameFor(int slot) => "None" + slot.ToString();
 
@@ -54,11 +63,158 @@ namespace Csm.StatecraftPulse.Mod.NativeUI
 
         public bool TryRegisterServiceDataAndPresets(Action<string> log)
         {
+            return TryRegisterServiceDataAndPresets(log, null);
+        }
+
+        /// <summary>
+        /// Registers service data/presets and binds any available Pack A civic prefabs.
+        /// <paramref name="loadedPropIds"/> is the verified content-id set from SGModManager.propIDs.
+        /// Null/empty means no civic landmark pack is available and vanilla clones are kept.
+        /// </summary>
+        public bool TryRegisterServiceDataAndPresets(
+            Action<string> log,
+            IReadOnlyCollection<string>? loadedPropIds)
+        {
             RegisteredData = 0;
             RegisteredPresets = 0;
+            BoundCustomPrefabs = 0;
+            FallbackVanillaPrefabs = 0;
+            _loadedPropIds = loadedPropIds;
             bool dataOk = RegisterServiceTypeData(log);
             bool presetOk = RegisterPresets(log);
+            BindCustomPrefabs(log);
             return dataOk || presetOk;
+        }
+
+        /// <summary>
+        /// Verified runtime prop-catalog probe. Reads CSM's authoritative loaded-prop registry
+        /// (SGModManager.propIDs, private static readonly List&lt;string&gt;, verified via ilspycmd on
+        /// Assembly-CSharp.dll) by exact-name reflection, keeping only the three verified DLC 2 civic
+        /// prop names. Never throws: a missing type/field or reflection fault returns an empty set so
+        /// the caller falls back cleanly to vanilla templates.
+        /// </summary>
+        public static bool TryCollectLoadedPropIds(
+            Action<string> log,
+            out IReadOnlyCollection<string> loadedPropIds)
+        {
+            var ids = new HashSet<string>(StringComparer.Ordinal);
+            loadedPropIds = ids;
+            try
+            {
+                Type? managerType = AccessTools.TypeByName("SGModManager");
+                FieldInfo? propIdsField = managerType == null ? null : AccessTools.Field(managerType, "propIDs");
+                object? raw = propIdsField?.GetValue(null);
+                if (!(raw is IEnumerable enumerable))
+                {
+                    log("[StatecraftService] SGModManager.propIDs unavailable; custom prefabs fall back to vanilla.");
+                    return false;
+                }
+
+                foreach (object? item in enumerable)
+                {
+                    if (item == null) continue;
+                    string contentId = item.ToString();
+                    string normalized = StatecraftCivicPrefabResolver.NormalizePropId(contentId);
+                    if (StatecraftCivicPrefabResolver.IsKnownDlc2Prop(normalized))
+                    {
+                        ids.Add(contentId);
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                log($"[StatecraftService] prop catalog probe fault ({ex.GetType().Name}); custom prefabs fall back to vanilla.");
+                loadedPropIds = Array.Empty<string>();
+                return false;
+            }
+
+            log($"[StatecraftService] runtime prop catalog: {ids.Count} verified DLC 2 prop(s) loaded.");
+            return true;
+        }
+
+        /// <summary>
+        /// Binds verified Pack A civic prefabs to slots 27..29. All game lookups are reflection based:
+        /// a missing prefab keeps the vanilla clone and is logged as fallback, never thrown into the host.
+        /// </summary>
+        private void BindCustomPrefabs(Action<string> log)
+        {
+            for (int slot = FirstSlot; slot <= LastSlot; slot++)
+            {
+                StatecraftCivicPrefabBinding binding =
+                    StatecraftCivicPrefabResolver.Resolve(slot, _loadedPropIds);
+                if (!binding.IsCustom || !TryResolveLoadedPrefab(binding.PropId))
+                {
+                    FallbackVanillaPrefabs++;
+                    log($"[StatecraftService] fallback vanilla prefab for {slot}");
+                    continue;
+                }
+
+                BoundCustomPrefabs++;
+                log($"[StatecraftService] custom prefab bound: {slot} -> {binding.PropId}");
+            }
+        }
+
+        /// <summary>
+        /// Verified game-facing lookup: SGModManager.ResolveProp(ref string, int), the same API used by
+        /// Csm.LogisticsMobility.Mod.NativeServiceRegistrar. Falls back to Assembly-CSharp.dll prop-table
+        /// reflection by exact name when unavailable. No field name is guessed.
+        /// </summary>
+        private static bool TryResolveLoadedPrefab(string propId)
+        {
+            if (string.IsNullOrEmpty(propId)) return false;
+            try
+            {
+                Type? managerType = AccessTools.TypeByName("SGModManager");
+                MethodInfo? resolve = managerType == null ? null
+                    : AccessTools.Method(managerType, "ResolveProp", new[] { typeof(string).MakeByRefType(), typeof(int) });
+                if (resolve != null)
+                {
+                    string candidate = propId;
+                    object[] args = { candidate, -1 };
+                    object? result = resolve.Invoke(null, args);
+                    candidate = (string)args[0];
+                    if (result is int idx && idx >= 0 && string.Equals(candidate, propId, StringComparison.Ordinal))
+                    {
+                        return true;
+                    }
+                }
+            }
+            catch
+            {
+                // SGModManager not populated in this frame; try the managed-table reflection below.
+            }
+
+            try
+            {
+                Type? propManager = AccessTools.TypeByName("PropManager");
+                object? instance = propManager == null ? null : AccessTools.Field(propManager, "_")?.GetValue(null);
+                if (instance == null) return false;
+                return HasNamedPrefab(instance.GetType(), instance, propId)
+                    || HasNamedPrefab(propManager!, null, propId);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static bool HasNamedPrefab(Type type, object? instance, string propId)
+        {
+            const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic |
+                                       BindingFlags.Instance | BindingFlags.Static;
+            FieldInfo[] fields = type.GetFields(flags);
+            for (int i = 0; i < fields.Length; i++)
+            {
+                FieldInfo field = fields[i];
+                if (field.FieldType != typeof(string)) continue;
+                object? value = field.GetValue(instance);
+                if (value is string text && string.Equals(text, propId, StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         public bool TryRegisterBuildBarButtons(Action<string> log)

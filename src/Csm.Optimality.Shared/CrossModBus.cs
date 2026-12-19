@@ -95,6 +95,37 @@ namespace Csm.Optimality.Shared
         }
         public static RealEconomyBusSnapshot Neutral => new RealEconomyBusSnapshot(500L, 0L, 10000);
     }
+    /// <summary>
+    /// Additive cross-DLC warfare/diplomacy snapshot published for Civis Metropolis consumers.
+    /// All fields are neutral by default; this type is purely additive and never changes existing
+    /// snapshot shapes or publisher cadence. Basis-point fields are bounded to [0, 10000].
+    /// </summary>
+    public readonly struct CivisWarfareBusSnapshot
+    {
+        public int ActiveConflictSeverityBp { get; }
+        public long SupplyDemandUnits { get; }
+        public int MobilizedRatioBp { get; }
+        public string DiplomacyState { get; }
+        public long UpdatedAtUnixMs { get; }
+
+        public CivisWarfareBusSnapshot(
+            int activeConflictSeverityBp,
+            long supplyDemandUnits,
+            int mobilizedRatioBp,
+            string diplomacyState,
+            long updatedAtUnixMs)
+        {
+            ActiveConflictSeverityBp = Math.Min(10000, Math.Max(0, activeConflictSeverityBp));
+            SupplyDemandUnits = supplyDemandUnits;
+            MobilizedRatioBp = Math.Min(10000, Math.Max(0, mobilizedRatioBp));
+            DiplomacyState = string.IsNullOrEmpty(diplomacyState) ? "Peace" : diplomacyState;
+            UpdatedAtUnixMs = updatedAtUnixMs;
+        }
+
+        public static CivisWarfareBusSnapshot Neutral =>
+            new CivisWarfareBusSnapshot(0, 0L, 0, "Peace", 0L);
+    }
+
     /// <summary>Cross-DLC era logistics snapshot published by DLC 1 for DLC 2/3.</summary>
     public readonly struct EraLogisticsBusSnapshot
     {
@@ -174,6 +205,7 @@ namespace Csm.Optimality.Shared
         private static RealEconomyBusSnapshot _latestRealEconomy = RealEconomyBusSnapshot.Neutral;
         private static EraLogisticsBusSnapshot? _latestEraLogistics;
         private static StatecraftGovernanceBusSnapshot? _latestStatecraftGovernance;
+        private static CivisWarfareBusSnapshot _latestCivisWarfare = CivisWarfareBusSnapshot.Neutral;
         private static readonly Dictionary<string, IReadOnlyList<CausalChain>> ExternalCausalAlerts =
             new Dictionary<string, IReadOnlyList<CausalChain>>(StringComparer.Ordinal);
         public static bool IsStatecraftLoaded
@@ -342,6 +374,30 @@ namespace Csm.Optimality.Shared
                 _latestStatecraftGovernance = null;
             }
         }
+        public static void PublishCivisWarfare(CivisWarfareBusSnapshot snapshot)
+        {
+            lock (Gate)
+            {
+                _latestCivisWarfare = snapshot;
+            }
+        }
+
+        public static CivisWarfareBusSnapshot GetCivisWarfareSnapshot()
+        {
+            lock (Gate)
+            {
+                return _latestCivisWarfare;
+            }
+        }
+
+        public static void ClearCityCivisWarfare()
+        {
+            lock (Gate)
+            {
+                _latestCivisWarfare = CivisWarfareBusSnapshot.Neutral;
+            }
+        }
+
         public static void PublishExternalCausalAlerts(string sourceKey, IReadOnlyList<CausalChain> alerts)
         {
             if (string.IsNullOrWhiteSpace(sourceKey))

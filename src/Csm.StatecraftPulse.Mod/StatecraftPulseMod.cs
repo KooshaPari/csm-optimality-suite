@@ -73,6 +73,18 @@ namespace Csm.StatecraftPulse.Mod
         private long _lastCrossDlcHeadlineMs;
         private ShortageSeverity _lastCrossDlcSeverity = ShortageSeverity.None;
 
+        /// <summary>
+        /// Collects verified DLC 2 Pack A civic prop ids from SGModManager.propIDs. Falls back to an
+        /// empty set (vanilla templates) when the pack is absent or the probe faults.
+        /// </summary>
+        private IReadOnlyCollection<string> CollectStatecraftLoadedPropIds()
+        {
+            StatecraftServiceRegistrar.TryCollectLoadedPropIds(
+                msg => Log(msg),
+                out IReadOnlyCollection<string> loadedPropIds);
+            return loadedPropIds;
+        }
+
         public override void OnLoad()
         {
             Instance = this;
@@ -91,7 +103,9 @@ namespace Csm.StatecraftPulse.Mod
 
             if (Settings.EnableBuildBar)
             {
-                Services.TryRegisterServiceDataAndPresets(msg => Log(msg));
+                Services.TryRegisterServiceDataAndPresets(
+                    msg => Log(msg),
+                    CollectStatecraftLoadedPropIds());
             }
 
             if (!_eventsSubscribed)
@@ -144,7 +158,9 @@ namespace Csm.StatecraftPulse.Mod
 
             if (Settings.EnableBuildBar)
             {
-                Services.TryRegisterServiceDataAndPresets(msg => Log(msg));
+                Services.TryRegisterServiceDataAndPresets(
+                    msg => Log(msg),
+                    CollectStatecraftLoadedPropIds());
                 Services.TryRegisterBuildBarButtons(msg => Log(msg));
             }
 
