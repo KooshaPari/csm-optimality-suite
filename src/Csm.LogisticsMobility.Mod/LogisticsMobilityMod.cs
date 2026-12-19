@@ -4,6 +4,8 @@ using System.IO;
 using Csm.LogisticsMobility.Mod.Construction;
 using Csm.LogisticsMobility.Mod.HarmonyShims;
 using Csm.LogisticsMobility.Mod.NativeUI;
+using Csm.Optimality.Core.CivicPulse;
+using Csm.Optimality.Core.CrossDlc;
 using Csm.Optimality.Core.Eras;
 using Csm.Optimality.Core.Logistics;
 using Csm.Optimality.Core.Persistence;
@@ -36,6 +38,7 @@ namespace Csm.LogisticsMobility.Mod
 
         private bool _eventsSubscribed;
         private long _passTick;
+        private EraLogisticsBusSnapshot? _lastEraLogistics;
         private readonly List<int> _lotIdBuffer = new List<int>(64);
 
         public LogisticsMobilityMod()
@@ -116,6 +119,8 @@ namespace Csm.LogisticsMobility.Mod
         {
             NativeOverlaysRegistrar.ClearScores();
             NativeOverlaysRegistrar.ResetButtonRegistration();
+            CrossModBus.ClearCityEraLogistics();
+            _lastEraLogistics = null;
         }
 
         public override void OnSettingsUI(SGModSettingsUI ui)
@@ -177,8 +182,84 @@ namespace Csm.LogisticsMobility.Mod
                 },
                 wholeNumbers: true);
             ui.AddText($"Current Era: {CurrentEra}  |  Allowed Outside Modes: {GetAllowedOutsideModeSummary()}");
+            ui.AddText("Cross-DLC: " + GetEraBadgeText());
+            ui.AddText("Cross-DLC Impact: " + GetCrossDlcImpactSummary());
         }
 
+        /// <summary>
+        /// Monthly/periodic (every 8 passes) zero-per-frame-allocation cross-DLC publication.
+        /// Computes gate shortage telemetry and publishes an immutable bus snapshot + causal alert
+        /// only while severe; clears both cleanly once the bottleneck resolves.
+        /// </summary>
+        private void PublishCrossDlcLogistics(long passTick)
+        {
+            int deferred = GateBridge.DeferredLotCount;
+            int goods = 0;
+            long deficit = 0L;
+            foreach (KeyValuePair<int, ConstructionLotEntry> kv in Gate.Lots)
+            {
+                ConstructionLotEntry lot = kv.Value;
+                if (lot.IsConstructed) continue;
+                int lotGoods = 0;
+                for (int g = 0; g < ConstructionMaterialsCatalog.RequiredGoods.Count; g++)
+                {
+                    long missing = lot.GetMissingUnits(ConstructionMaterialsCatalog.RequiredGoods[g]);
+                    if (missing > 0L)
+                    {
+                        lotGoods++;
+                        deficit += missing;
+                    }
+                }
+                if (lotGoods > goods) goods = lotGoods;
+            }
+
+            ShortageCivicImpact impact = CrossDlcFeedbackEngine.ComputeShortageCivicImpact(
+                deferred, goods, deficit, CurrentEra);
+            var snapshot = new EraLogisticsBusSnapshot(
+                CurrentEra, deferred, goods, deficit, impact.UnrestDeltaBp, impact.ApprovalDeltaBp,
+                impact.Severity, impact.Headline, impact.Recommendation,
+                DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+            CrossModBus.PublishEraLogistics(snapshot);
+            _lastEraLogistics = snapshot;
+            NativeOverlaysRegistrar.SetEraBadgeText(GetEraBadgeText());
+
+            if (impact.Severity >= ShortageSeverity.Severe)
+            {
+                var alert = new CausalChain(
+                    "LogisticsShortage",
+                    impact.Headline,
+                    impact.Severity == ShortageSeverity.Critical ? CausalSeverity.Critical : CausalSeverity.Warning,
+                    $"Construction gate has {deferred} deferred lot(s) short {goods} material type(s) ({deficit} units).",
+                    Array.AsReadOnly(new[] { "Material shortage", "Stalled construction", "Civic unrest" }),
+                    impact.Recommendation,
+                    Math.Clamp(impact.UnrestDeltaBp, 0, 10000));
+                CrossModBus.PublishExternalCausalAlerts("LogisticsShortage", Array.AsReadOnly(new[] { alert }));
+            }
+            else
+            {
+                CrossModBus.ClearExternalCausalAlerts("LogisticsShortage");
+            }
+        }
+
+        private string GetEraBadgeText()
+        {
+            int cap = Settings.EnableErasProgression
+                ? EraProgressionEngine.GetMaxAllowedFloors(CurrentEra, SettlementLevel.Village, -1)
+                : EraProgressionEngine.GetBackwardCompatibleMaxFloors(SettlementLevel.Village);
+            return CrossDlcFeedbackEngine.FormatEraBadgeText(
+                Settings.EnableErasProgression, CurrentEra, SettlementLevel.Village, cap,
+                GateBridge.DeferredLotCount);
+        }
+
+        private string GetCrossDlcImpactSummary()
+        {
+            EraLogisticsBusSnapshot? snap = _lastEraLogistics ?? CrossModBus.GetEraLogisticsSnapshot();
+            if (!snap.HasValue || snap.Value.Severity == ShortageSeverity.None)
+            {
+                return "No active cross-DLC shortage impact.";
+            }
+            return $"{snap.Value.Severity}: unrest {snap.Value.UnrestDeltaBp:+0;-0;0} bp, approval {snap.Value.ApprovalDeltaBp:+0;-0;0} bp";
+        }
         private void RefreshEraState()
         {
             CurrentEra = EraProgressionEngine.ResolveStartingEra(
@@ -223,6 +304,10 @@ namespace Csm.LogisticsMobility.Mod
             try
             {
                 GateBridge.TryDispatchFromOutsideConnections(_passTick);
+            if ((_passTick & 7L) == 0L)
+            {
+                PublishCrossDlcLogistics(_passTick);
+            }
             }
             catch (Exception ex)
             {

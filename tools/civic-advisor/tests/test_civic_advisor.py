@@ -153,11 +153,42 @@ def make_statecraft_summary(snapshot: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+def make_cross_dlc(
+    *,
+    era: int = 3,
+    severity: str = "Severe",
+    unrest_delta_bp: int = 640,
+    approval_delta_bp: int = -320,
+    approval_bp: int = 7200,
+    unrest_score_bp: int = 1800,
+    maturity_pressure_bp: int = -160,
+    growth_throttled: bool = False,
+) -> Dict[str, Any]:
+    return {
+        "logistics": {
+            "era": era,
+            "severity": severity,
+            "unrestDeltaBp": unrest_delta_bp,
+            "approvalDeltaBp": approval_delta_bp,
+            "headline": f"Supply Bottleneck (Era {era}): 12 stalled builds",
+            "recommendation": "Restore bottlenecked material chains.",
+        },
+        "governance": {
+            "approvalBp": approval_bp,
+            "unrestScoreBp": unrest_score_bp,
+            "activeEra": era,
+            "maturityPressureBp": maturity_pressure_bp,
+            "growthThrottled": growth_throttled,
+        },
+    }
+
+
 class MockCivicPulseState:
     def __init__(self) -> None:
         self.snapshot: Dict[str, Any] = make_snapshot()
         self.causal: Dict[str, Any] = {"count": 0, "alerts": []}
         self.statecraft: Dict[str, Any] = make_statecraft_summary(self.snapshot)
+        self.cross_dlc: Dict[str, Any] = make_cross_dlc()
         self.allow_headline_injection: bool = True
         self.injected_headlines: List[Dict[str, Any]] = []
         self.request_log: List[str] = []
@@ -166,11 +197,13 @@ class MockCivicPulseState:
         self,
         snapshot: Dict[str, Any],
         alerts: Optional[List[Dict[str, Any]]] = None,
+        cross_dlc: Optional[Dict[str, Any]] = None,
     ) -> None:
         self.snapshot = snapshot
         alert_list = alerts if alerts is not None else snapshot.get("core", {}).get("causalAlerts", [])
         self.causal = {"count": len(alert_list), "alerts": alert_list}
         self.statecraft = make_statecraft_summary(snapshot)
+        self.cross_dlc = cross_dlc if cross_dlc is not None else make_cross_dlc()
 
 
 class MockCivicPulseServer:
@@ -206,6 +239,7 @@ class MockCivicPulseServer:
                             "requests": len(state_ref.request_log),
                             "queuedHeadlines": len(state_ref.injected_headlines),
                             "statecraftLinked": bool(state_ref.statecraft.get("linked", False)),
+                            "crossDlcAvailable": bool(state_ref.cross_dlc.get("logistics") or state_ref.cross_dlc.get("governance")),
                             "allowHeadlineInjection": state_ref.allow_headline_injection,
                         },
                     )
@@ -215,6 +249,9 @@ class MockCivicPulseServer:
                     return
                 if self.path == "/api/v1/causal":
                     self._send_json(200, state_ref.causal)
+                    return
+                if self.path == "/api/v1/cross-dlc":
+                    self._send_json(200, state_ref.cross_dlc)
                     return
                 self._send_json(404, {"ok": False, "error": f"Unknown route: GET {self.path}"})
 
@@ -258,6 +295,7 @@ class MockCivicPulseServer:
                                         {"name": "get_city_snapshot", "description": "Snapshot"},
                                         {"name": "get_causal_diagnostics", "description": "Causal"},
                                         {"name": "get_statecraft_summary", "description": "Statecraft"},
+                                        {"name": "get_cross_dlc_status", "description": "Cross-DLC"},
                                         {"name": "inject_city_headline", "description": "Inject"},
                                     ]
                                 },
@@ -288,6 +326,9 @@ class MockCivicPulseServer:
                             return
                         if tool_name == "get_statecraft_summary":
                             self._send_json(200, wrap_tool(state_ref.statecraft))
+                            return
+                        if tool_name == "get_cross_dlc_status":
+                            self._send_json(200, wrap_tool(state_ref.cross_dlc))
                             return
                         if tool_name == "inject_city_headline":
                             if not state_ref.allow_headline_injection:
@@ -435,6 +476,7 @@ class TestCivicAdvisor(unittest.TestCase):
                 "get_city_snapshot",
                 "get_causal_diagnostics",
                 "get_statecraft_summary",
+                "get_cross_dlc_status",
                 "inject_city_headline",
             },
         )
@@ -738,6 +780,80 @@ class TestCivicAdvisor(unittest.TestCase):
         self.assertFalse(res["injected"])
         self.assertEqual(len(dedup), 0)
         self.assertEqual(len(self.server.state.injected_headlines), 0)
+
+
+class TestCrossDlcFeedback(unittest.TestCase):
+    """Cross-DLC era/governance telemetry surfaced through Civic Advisor."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.server = MockCivicPulseServer()
+        cls.server.start()
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.server.stop()
+
+    def setUp(self) -> None:
+        self.server.state.set_scenario(make_snapshot())
+
+    def test_cross_dlc_health_and_tools_listing(self) -> None:
+        client = ca.CivicPulseClient(self.server.url, transport="mcp")
+        health = client.health()
+        self.assertTrue(health["crossDlcAvailable"])
+        tools = [t["name"] for t in client.list_mcp_tools()]
+        self.assertIn("get_cross_dlc_status", tools)
+        status = client.get_cross_dlc_status()
+        self.assertEqual(status["logistics"]["severity"], "Severe")
+
+    def test_cross_dlc_telemetry_normalization_and_compact_dict(self) -> None:
+        client = ca.CivicPulseClient(self.server.url, transport="mcp")
+        t = client.fetch_telemetry()
+        self.assertTrue(t.cross_dlc_linked)
+        self.assertEqual(t.cross_dlc_era, "3")
+        self.assertEqual(t.cross_dlc_shortage, "Severe")
+        self.assertEqual(t.cross_dlc_unrest_delta_bp, 640)
+        self.assertEqual(t.cross_dlc_approval_delta_bp, -320)
+        self.assertEqual(t.cross_dlc_approval_bp, 7200)
+        self.assertEqual(t.cross_dlc_unrest_score_bp, 1800)
+        self.assertEqual(t.cross_dlc_maturity_pressure_bp, -160)
+        self.assertFalse(t.cross_dlc_growth_throttled)
+        compact = t.to_compact_dict()
+        self.assertTrue(compact["cross_dlc"]["linked"])
+        self.assertEqual(compact["cross_dlc"]["era"], "3")
+        self.assertEqual(compact["cross_dlc"]["shortageSeverity"], "Severe")
+        self.assertEqual(compact["cross_dlc"]["eraStatus"]["era"], "3")
+
+    def test_cross_dlc_rest_transport_and_status_dashboard(self) -> None:
+        client = ca.CivicPulseClient(self.server.url, transport="rest")
+        payload = client.get_cross_dlc_status()
+        self.assertEqual(payload["governance"]["activeEra"], 3)
+        t = client.fetch_telemetry()
+        self.assertTrue(t.cross_dlc_linked)
+        health = client.health()
+        dashboard = ca.render_status_dashboard(health, t)
+        self.assertIn("Cross-DLC: LINKED", dashboard)
+        self.assertIn("Shortage: Severe", dashboard)
+
+    def test_cross_dlc_throttled_growth_and_shortage_alerts(self) -> None:
+        self.server.state.set_scenario(
+            make_snapshot(),
+            cross_dlc=make_cross_dlc(
+                era=4,
+                severity="Critical",
+                unrest_delta_bp=1200,
+                approval_delta_bp=-800,
+                maturity_pressure_bp=-300,
+                growth_throttled=True,
+            ),
+        )
+        client = ca.CivicPulseClient(self.server.url, transport="mcp")
+        t = client.fetch_telemetry()
+        self.assertEqual(t.cross_dlc_shortage, "Critical")
+        self.assertTrue(t.cross_dlc_growth_throttled)
+        compact = t.to_compact_dict()
+        self.assertEqual(compact["cross_dlc"]["shortageAlerts"], "Critical")
+        self.assertTrue(compact["cross_dlc"]["growthThrottled"])
 
 
 if __name__ == "__main__":

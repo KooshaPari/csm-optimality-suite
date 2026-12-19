@@ -39,6 +39,7 @@ namespace Csm.StatecraftPulse.Mod.Bridge
         private volatile string _latestCausalJson = "{\"alerts\":[]}";
         private volatile string _latestHistoryJson = "{\"months\":[]}";
         private volatile string _latestStatecraftSummaryJson = "{\"linked\":false}";
+        private volatile string _latestCrossDlcJson = "{\"logistics\":null,\"governance\":null}";
         private volatile string _lastRequestSummary = "None";
 
         private long _totalRequests;
@@ -67,12 +68,14 @@ namespace Csm.StatecraftPulse.Mod.Bridge
             string causalJson,
             string historyJson,
             string statecraftSummaryJson,
+            string crossDlcJson,
             bool statecraftLinked)
         {
             if (!string.IsNullOrEmpty(snapshotJson)) _latestSnapshotJson = snapshotJson;
             if (!string.IsNullOrEmpty(causalJson)) _latestCausalJson = causalJson;
             if (!string.IsNullOrEmpty(historyJson)) _latestHistoryJson = historyJson;
             if (!string.IsNullOrEmpty(statecraftSummaryJson)) _latestStatecraftSummaryJson = statecraftSummaryJson;
+            if (!string.IsNullOrEmpty(crossDlcJson)) _latestCrossDlcJson = crossDlcJson;
             _statecraftLinked = statecraftLinked;
         }
 
@@ -294,6 +297,13 @@ namespace Csm.StatecraftPulse.Mod.Bridge
                     return;
                 }
 
+                if (string.Equals(path, "/api/v1/cross-dlc", StringComparison.OrdinalIgnoreCase))
+                {
+                    statusCode = 200;
+                    responseJson = _latestCrossDlcJson;
+                    return;
+                }
+
                 statusCode = 404;
                 responseJson = BuildErrorJson($"Unknown route: GET {path}");
                 return;
@@ -396,6 +406,7 @@ namespace Csm.StatecraftPulse.Mod.Bridge
                     "{\"name\":\"get_city_snapshot\",\"description\":\"Returns the latest live Citystate Metropolis macro, utility, traffic, and Statecraft telemetry snapshot JSON.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{},\"additionalProperties\":false}}," +
                     "{\"name\":\"get_causal_diagnostics\",\"description\":\"Returns ranked live CausalChain diagnostic alerts explaining root causes of city issues.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{},\"additionalProperties\":false}}," +
                     "{\"name\":\"get_statecraft_summary\",\"description\":\"Returns political compass, government type, approval breakdown, voter blocs, Central Bank, and district status from CSM: Statecraft.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{},\"additionalProperties\":false}}," +
+            "{\"name\":\"get_cross_dlc_status\",\"description\":\"Returns cross-DLC era logistics shortage alerts and governance maturity status shared between DLC 1, 2 and 3.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{},\"additionalProperties\":false}}," +
                     "{\"name\":\"inject_city_headline\",\"description\":\"Submits a sanitized news headline into the in-game CSM News ticker and notification toast queue.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"title\":{\"type\":\"string\",\"description\":\"Short headline title (max 120 chars)\"},\"body\":{\"type\":\"string\",\"description\":\"News body text (max 1000 chars)\"},\"source\":{\"type\":\"string\",\"description\":\"Optional source tag (max 48 chars)\"}},\"required\":[\"title\",\"body\"],\"additionalProperties\":false}}" +
                     "]}";
                 responseJson = BuildJsonRpcResult(idJson, toolsJson);
@@ -426,6 +437,10 @@ namespace Csm.StatecraftPulse.Mod.Bridge
 
                     case "get_statecraft_summary":
                         responseJson = BuildJsonRpcResult(idJson, BuildMcpToolTextResult(_latestStatecraftSummaryJson, isError: false));
+                        return;
+
+                    case "get_cross_dlc_status":
+                        responseJson = BuildJsonRpcResult(idJson, BuildMcpToolTextResult(_latestCrossDlcJson, isError: false));
                         return;
 
                     case "inject_city_headline":
@@ -473,6 +488,7 @@ namespace Csm.StatecraftPulse.Mod.Bridge
                 "\"requests\":" + TotalRequests.ToString(CultureInfo.InvariantCulture) + "," +
                 "\"queuedHeadlines\":" + _ingressQueue.Count.ToString(CultureInfo.InvariantCulture) + "," +
                 "\"statecraftLinked\":" + (_statecraftLinked ? "true" : "false") + "," +
+                "\"crossDlcAvailable\":" + (_latestCrossDlcJson.Contains("\"logistics\":null") && _latestCrossDlcJson.Contains("\"governance\":null") ? "false" : "true") + "," +
                 "\"allowHeadlineInjection\":" + (_allowHeadlineInjection ? "true" : "false") +
                 "}";
         }

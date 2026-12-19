@@ -254,6 +254,17 @@ class CityTelemetry:
     mobilization_level: str = "Peacetime"
     diplomatic_stance: str = "Neutral"
 
+    # Cross-DLC shared state (DLC 1 logistics -> DLC 2 governance -> DLC 3 maturity)
+    cross_dlc_linked: bool = False
+    cross_dlc_era: str = ""
+    cross_dlc_shortage: str = ""
+    cross_dlc_unrest_delta_bp: int = 0
+    cross_dlc_approval_delta_bp: int = 0
+    cross_dlc_approval_bp: int = 0
+    cross_dlc_unrest_score_bp: int = 0
+    cross_dlc_maturity_pressure_bp: int = 0
+    cross_dlc_growth_throttled: bool = False
+
     causal_alerts: List[CausalAlert] = field(default_factory=list)
 
     def to_compact_dict(self) -> Dict[str, Any]:
@@ -310,6 +321,19 @@ class CityTelemetry:
                 "war_enemies": self.war_enemies,
                 "war_exhaustion_pct": round(self.war_exhaustion_pct, 1),
                 "mobilization_level": self.mobilization_level,
+            },
+            "cross_dlc": {
+                "linked": self.cross_dlc_linked,
+                "era": self.cross_dlc_era,
+                "shortageSeverity": self.cross_dlc_shortage,
+                "shortageAlerts": self.cross_dlc_shortage if self.cross_dlc_shortage not in ("", "None") else [],
+                "unrestDeltaBp": self.cross_dlc_unrest_delta_bp,
+                "approvalDeltaBp": self.cross_dlc_approval_delta_bp,
+                "approvalBp": self.cross_dlc_approval_bp,
+                "unrestScoreBp": self.cross_dlc_unrest_score_bp,
+                "maturityPressureBp": self.cross_dlc_maturity_pressure_bp,
+                "growthThrottled": self.cross_dlc_growth_throttled,
+                "eraStatus": {"era": self.cross_dlc_era, "linked": self.cross_dlc_linked},
             },
             "top_causal_alerts": [
                 {
@@ -461,6 +485,26 @@ def normalize_telemetry(
                 war_count = max(war_count, 1)
                 break
 
+    # Cross-DLC shared bus payload (from /api/v1/cross-dlc or snapshot.core.crossDlc)
+    cross = (
+        _as_dict(snapshot.get("crossDlc"))
+        or _as_dict(core.get("crossDlc"))
+        or _as_dict(live.get("crossDlc"))
+    )
+    logistics = _as_dict(cross.get("logistics"))
+    governance = _as_dict(cross.get("governance"))
+    cross_linked = bool(logistics or governance)
+    cross_era = _as_str(
+        logistics.get("era") or governance.get("activeEra") or sc_summary.get("activeEra"), ""
+    )
+    cross_shortage = _as_str(logistics.get("severity"), "")
+    cross_unrest_delta = _as_int(logistics.get("unrestDeltaBp"), 0)
+    cross_approval_delta = _as_int(logistics.get("approvalDeltaBp"), 0)
+    cross_approval_bp = _as_int(governance.get("approvalBp"), 0)
+    cross_unrest_score_bp = _as_int(governance.get("unrestScoreBp"), 0)
+    cross_maturity_bp = _as_int(governance.get("maturityPressureBp"), 0)
+    cross_throttled = _as_bool(governance.get("growthThrottled"), False)
+
     gov_type = _as_str(sc_summary.get("governmentType") or sc.get("governmentType"), "Unknown")
     gov_name = _as_str(sc_summary.get("governmentTypeName") or sc.get("governmentTypeName"), gov_type)
 
@@ -532,6 +576,15 @@ def normalize_telemetry(
             "Wartime" if at_war else "Peacetime",
         ),
         diplomatic_stance=_as_str(polity.get("stance") or warfare.get("diplomaticStance"), "Neutral"),
+        cross_dlc_linked=cross_linked,
+        cross_dlc_era=cross_era,
+        cross_dlc_shortage=cross_shortage,
+        cross_dlc_unrest_delta_bp=cross_unrest_delta,
+        cross_dlc_approval_delta_bp=cross_approval_delta,
+        cross_dlc_approval_bp=cross_approval_bp,
+        cross_dlc_unrest_score_bp=cross_unrest_score_bp,
+        cross_dlc_maturity_pressure_bp=cross_maturity_bp,
+        cross_dlc_growth_throttled=cross_throttled,
         causal_alerts=alerts,
     )
 
@@ -673,11 +726,48 @@ class CivicPulseClient:
             return payload
         return {}
 
+    def get_cross_dlc_status(self) -> Dict[str, Any]:
+        """Fetch the shared cross-DLC era logistics + governance snapshot."""
+        if self.transport == "mcp":
+            payload, is_err = self.call_mcp_tool("get_cross_dlc_status")
+            if is_err:
+                raise CivicPulseError(f"MCP get_cross_dlc_status error: {payload}")
+            return payload
+        status, body = self._http_json("GET", "/api/v1/cross-dlc")
+        if status >= 400:
+            raise CivicPulseError(f"GET /api/v1/cross-dlc failed (HTTP {status}): {body}")
+        return body
+
     def fetch_telemetry(self) -> CityTelemetry:
         snapshot = self.get_snapshot()
         causal = self.get_causal()
         statecraft = self.get_statecraft_summary() if self.transport == "mcp" else {}
-        return normalize_telemetry(snapshot, causal=causal, statecraft=statecraft)
+        cross = self.get_cross_dlc_status()
+        if "crossDlc" not in snapshot and "core" not in snapshot:
+            merged = dict(snapshot)
+            merged["crossDlc"] = cross
+            snapshot = merged
+        telemetry = normalize_telemetry(snapshot, causal=causal, statecraft=statecraft)
+        if not telemetry.cross_dlc_linked and cross:
+            # Fallback parse from the dedicated endpoint payload.
+            logistics = _as_dict(cross.get("logistics"))
+            governance = _as_dict(cross.get("governance"))
+            telemetry.cross_dlc_linked = bool(logistics or governance)
+            telemetry.cross_dlc_era = _as_str(
+                logistics.get("era") or governance.get("activeEra"), ""
+            )
+            telemetry.cross_dlc_shortage = _as_str(logistics.get("severity"), "")
+            telemetry.cross_dlc_unrest_delta_bp = _as_int(logistics.get("unrestDeltaBp"), 0)
+            telemetry.cross_dlc_approval_delta_bp = _as_int(logistics.get("approvalDeltaBp"), 0)
+            telemetry.cross_dlc_approval_bp = _as_int(governance.get("approvalBp"), 0)
+            telemetry.cross_dlc_unrest_score_bp = _as_int(governance.get("unrestScoreBp"), 0)
+            telemetry.cross_dlc_maturity_pressure_bp = _as_int(
+                governance.get("maturityPressureBp"), 0
+            )
+            telemetry.cross_dlc_growth_throttled = _as_bool(
+                governance.get("growthThrottled"), False
+            )
+        return telemetry
 
     def inject_headline(
         self,
@@ -1197,12 +1287,13 @@ def render_status_dashboard(
     service = _as_str(health.get("service"), "csm-civic-pulse")
     version = _as_str(health.get("version"), "?")
     sc_link = "LINKED" if health.get("statecraftLinked") else "STANDALONE"
+    cross_link = "LINKED" if health.get("crossDlcAvailable") else "STANDALONE"
     inj_state = "ENABLED" if health.get("allowHeadlineInjection", True) else "DISABLED"
     queued = _as_int(health.get("queuedHeadlines"), 0)
 
     lines.append(bar)
     lines.append(f"  CSM: CIVIC PULSE ADVISOR  |  {service} v{version} ({transport.upper()})")
-    lines.append(f"  Endpoint: {url}  |  Statecraft: {sc_link}  |  Headlines: {inj_state} (queued: {queued})")
+    lines.append(f"  Endpoint: {url}  |  Statecraft: {sc_link}  |  Cross-DLC: {cross_link}  |  Headlines: {inj_state} (queued: {queued})")
     lines.append(bar)
 
     if telemetry.warming_up:
@@ -1234,6 +1325,14 @@ def render_status_dashboard(
         f"  Unrest:   {telemetry.unrest_level:<12} ({telemetry.unrest_score_pct:4.1f}%)    "
         f"QoL: {telemetry.qol_pct:5.1f}%  Security: {telemetry.security_pct:5.1f}%"
     )
+    if telemetry.cross_dlc_linked:
+        era_label = f"Era {telemetry.cross_dlc_era}" if telemetry.cross_dlc_era else "Era ?"
+        shortage = telemetry.cross_dlc_shortage or "None"
+        throttle = "THROTTLED" if telemetry.cross_dlc_growth_throttled else "normal"
+        lines.append(
+            f"  Cross-DLC: {era_label:<10} Shortage: {shortage:<10} "
+            f"Growth: {throttle} ({telemetry.cross_dlc_maturity_pressure_bp:+d} bp)"
+        )
     lines.append(
         f"  Grid:     Power {telemetry.power_rel:4.1f}% | Water {telemetry.water_rel:4.1f}% | "
         f"Waste {telemetry.waste_rel:4.1f}% | Traffic {telemetry.avg_congestion_pct:4.1f}% avg"

@@ -4,6 +4,7 @@ using Csm.LivingBlocks.Mod.HarmonyShims;
 using Csm.LivingBlocks.Mod.NativeUI;
 using Csm.LivingBlocks.Mod.UI;
 using Csm.Optimality.Core.Determinism;
+using Csm.Optimality.Core.CrossDlc;
 using Csm.Optimality.Core.Eras;
 using Csm.Optimality.Core.LivingBlocks;
 using Csm.Optimality.Core.Persistence;
@@ -68,6 +69,7 @@ namespace Csm.LivingBlocks.Mod
         public EraId CurrentEra { get; private set; } = EraId.Era4_Contemporary;
         /// <summary>Current settlement level derived from district maturity and era metrics.</summary>
         public SettlementLevel CurrentSettlementLevel { get; private set; } = SettlementLevel.Metropolis;
+        public GovernanceMaturityImpact LatestGovernanceImpact { get; private set; }
 
         public DistrictPlacemakerEngine Engine { get; } = new DistrictPlacemakerEngine();
         public PlacemakerState State { get; private set; } = new PlacemakerState();
@@ -135,6 +137,8 @@ namespace Csm.LivingBlocks.Mod
             IsPaintingDistrict = false;
             SelectedTemplateId = string.Empty;
             CrossModBus.ClearCityLivingBlocks();
+            CrossModBus.ClearCityStatecraftGovernance();
+            LatestGovernanceImpact = default;
 
             DisposeSceneResources();
 
@@ -223,6 +227,8 @@ namespace Csm.LivingBlocks.Mod
         public override void OnSceneUnloading()
         {
             CrossModBus.ClearCityLivingBlocks();
+            CrossModBus.ClearCityStatecraftGovernance();
+            LatestGovernanceImpact = default;
             DistrictOverlayRegistrar.ClearAllScoresAndScene();
             DistrictOverlayRegistrar.DisposeTextures();
             NativeZoningRegistrar.Unbind();
@@ -301,8 +307,49 @@ namespace Csm.LivingBlocks.Mod
                 },
                 wholeNumbers: true);
             ui.AddText($"Current Era: {CurrentEra}  |  Settlement Level: {CurrentSettlementLevel}");
+            ui.AddText("Cross-DLC: " + GetCrossDlcEraBadgeText());
+            ui.AddText("Cross-DLC Governance: " + GetCrossDlcGovernanceSummary());
         }
 
+        /// <summary>
+        /// DLC 2 -&gt; DLC 3 closed loop: reads the shared governance snapshot and applies bounded
+        /// maturity growth pressure. High-unrest throttles fast upzoning; stable civic life grants
+        /// a small growth bonus. Default/no-bus state leaves all existing behavior unchanged.
+        /// </summary>
+        private void ApplyCrossDlcGovernanceGrowth()
+        {
+            StatecraftGovernanceBusSnapshot? snap = CrossModBus.GetStatecraftGovernanceSnapshot();
+            if (!snap.HasValue)
+            {
+                LatestGovernanceImpact = default;
+                return;
+            }
+
+            StatecraftGovernanceBusSnapshot gov = snap.Value;
+            GovernanceMaturityImpact impact = CrossDlcFeedbackEngine.ComputeGovernanceMaturityImpact(
+                gov.ApprovalBp, gov.UnrestScoreBp, gov.ActiveEra);
+            LatestGovernanceImpact = impact;
+        }
+
+        private string GetCrossDlcEraBadgeText()
+        {
+            int cap = Settings.EnableErasProgression
+                ? EraProgressionEngine.GetMaxAllowedFloors(CurrentEra, CurrentSettlementLevel, CurrentMaturityTier())
+                : EraProgressionEngine.GetBackwardCompatibleMaxFloors(CurrentSettlementLevel);
+            return CrossDlcFeedbackEngine.FormatEraBadgeText(
+                Settings.EnableErasProgression, CurrentEra, CurrentSettlementLevel, cap, 0);
+        }
+
+        private string GetCrossDlcGovernanceSummary()
+        {
+            StatecraftGovernanceBusSnapshot? gov = CrossModBus.GetStatecraftGovernanceSnapshot();
+            if (!gov.HasValue)
+            {
+                return "No governance link (standalone).";
+            }
+            string throttle = LatestGovernanceImpact.HighUnrestGrowthThrottle ? "throttled" : "normal";
+            return $"approval {gov.Value.ApprovalBp / 100.0:F0}%, unrest {gov.Value.UnrestScoreBp / 100.0:F0}% | growth {throttle} ({LatestGovernanceImpact.MaturityPressureBp:+0;-0;0} bp)";
+        }
         private void RefreshEraState()
         {
             CurrentEra = EraProgressionEngine.ResolveStartingEra(
@@ -837,6 +884,7 @@ namespace Csm.LivingBlocks.Mod
                 averageTierHundredths: (int)((tierSum * 100L) / count),
                 averageCompositeBp: (int)(compSum / count),
                 weakestCategory: (AmenityCategory)weakestIdx);
+            ApplyCrossDlcGovernanceGrowth();
             return LatestMaturitySummary;
         }
 
