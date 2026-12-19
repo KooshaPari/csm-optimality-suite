@@ -1,0 +1,26 @@
+{
+  "name": "era_river_timber_quay",
+  "category": "prop",
+  "values": [
+    {
+      "key": "mesh",
+      "value": "Meshes/era_river_timber_quay.fbx"
+    },
+    {
+      "key": "far",
+      "value": "Meshes/era_river_timber_quay_far.fbx"
+    },
+    {
+      "key": "size",
+      "value": "6"
+    },
+    {
+      "key": "noShadows",
+      "value": "false"
+    },
+    {
+      "key": "placeable",
+      "value": "true"
+    }
+  ]
+}

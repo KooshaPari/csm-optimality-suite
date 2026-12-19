@@ -1,0 +1,26 @@
+{
+  "name": "era_encampment_tent",
+  "category": "prop",
+  "values": [
+    {
+      "key": "mesh",
+      "value": "Meshes/era_encampment_tent.fbx"
+    },
+    {
+      "key": "far",
+      "value": "Meshes/era_encampment_tent_far.fbx"
+    },
+    {
+      "key": "size",
+      "value": "6"
+    },
+    {
+      "key": "noShadows",
+      "value": "false"
+    },
+    {
+      "key": "placeable",
+      "value": "true"
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "name": "era_granary_storehouse",
+  "category": "prop",
+  "values": [
+    {
+      "key": "mesh",
+      "value": "Meshes/era_granary_storehouse.fbx"
+    },
+    {
+      "key": "far",
+      "value": "Meshes/era_granary_storehouse_far.fbx"
+    },
+    {
+      "key": "size",
+      "value": "6"
+    },
+    {
+      "key": "noShadows",
+      "value": "false"
+    },
+    {
+      "key": "placeable",
+      "value": "true"
+    }
+  ]
+}

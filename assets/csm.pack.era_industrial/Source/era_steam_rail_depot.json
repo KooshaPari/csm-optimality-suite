@@ -1,0 +1,26 @@
+{
+  "name": "era_steam_rail_depot",
+  "category": "prop",
+  "values": [
+    {
+      "key": "mesh",
+      "value": "Meshes/era_steam_rail_depot.fbx"
+    },
+    {
+      "key": "far",
+      "value": "Meshes/era_steam_rail_depot_far.fbx"
+    },
+    {
+      "key": "size",
+      "value": "6"
+    },
+    {
+      "key": "noShadows",
+      "value": "false"
+    },
+    {
+      "key": "placeable",
+      "value": "true"
+    }
+  ]
+}

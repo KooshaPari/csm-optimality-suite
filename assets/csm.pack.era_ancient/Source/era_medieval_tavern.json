@@ -1,0 +1,26 @@
+{
+  "name": "era_medieval_tavern",
+  "category": "prop",
+  "values": [
+    {
+      "key": "mesh",
+      "value": "Meshes/era_medieval_tavern.fbx"
+    },
+    {
+      "key": "far",
+      "value": "Meshes/era_medieval_tavern_far.fbx"
+    },
+    {
+      "key": "size",
+      "value": "6"
+    },
+    {
+      "key": "noShadows",
+      "value": "false"
+    },
+    {
+      "key": "placeable",
+      "value": "true"
+    }
+  ]
+}

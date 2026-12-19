@@ -3,7 +3,7 @@
     Runs official "Citystate Metropolis.exe" -modcheck interactively (no -batchmode) via a
     one-shot Interactive Windows Scheduled Task so Unity initializes DX11/RTX cleanly even from SSH.
     Deletes prior reports/logs before each run and reports exact exit codes and build-report.json verdicts.
-    Default/known list is the 12 active owned mods; pass -Mods to run one at a time (serialized).
+    Default/known list is the 14 active owned mods; pass -Mods to run one at a time (serialized).
 #>
 [CmdletBinding()]
 param(
@@ -17,6 +17,8 @@ param(
         "csm.pack.eastasia",
         "csm.pack.defense",
         "csm.pack.industry",
+        "csm.pack.era_ancient",
+        "csm.pack.era_industrial",
         "csm.style.american",
         "csm.style.european",
         "csm.style.eastasian"

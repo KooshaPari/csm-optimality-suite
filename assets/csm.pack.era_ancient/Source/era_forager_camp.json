@@ -1,0 +1,26 @@
+{
+  "name": "era_forager_camp",
+  "category": "prop",
+  "values": [
+    {
+      "key": "mesh",
+      "value": "Meshes/era_forager_camp.fbx"
+    },
+    {
+      "key": "far",
+      "value": "Meshes/era_forager_camp_far.fbx"
+    },
+    {
+      "key": "size",
+      "value": "6"
+    },
+    {
+      "key": "noShadows",
+      "value": "false"
+    },
+    {
+      "key": "placeable",
+      "value": "true"
+    }
+  ]
+}
