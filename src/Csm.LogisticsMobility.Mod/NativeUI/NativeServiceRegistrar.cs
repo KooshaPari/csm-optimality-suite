@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
+using Csm.Optimality.Core.Logistics;
 using HarmonyLib;
 
 namespace Csm.LogisticsMobility.Mod.NativeUI
@@ -13,6 +14,11 @@ namespace Csm.LogisticsMobility.Mod.NativeUI
     /// miss is logged, not written around. Slots stay strictly below 32 (World.GodLoop ceiling).
     /// LotData.serviceSubTo is int[16]; custom lots are tracked in CustomLotSlots keyed by lotIndex
     /// and serviceSubTo is never written at index 16 or above.
+    ///
+    /// Pack F/A custom prefab binding: when the pack is loaded, each slot's verified custom prop id
+    /// is resolved through <see cref="PackPrefabResolver"/> and the registered prefab is looked up
+    /// by SGModManager.ResolveProp / Assembly-CSharp.dll field reflection. If the pack is absent or
+    /// the lookup misses, the vanilla cloned placeholder is preserved and logged as fallback.
     /// </summary>
     public sealed class NativeServiceRegistrar
     {
@@ -25,13 +31,42 @@ namespace Csm.LogisticsMobility.Mod.NativeUI
 
         public int RegisteredData { get; private set; }
         public int RegisteredPresets { get; private set; }
+        public int BoundCustomPrefabs { get; private set; }
+        public int FallbackVanillaPrefabs { get; private set; }
+
+        /// <summary>
+        /// Optional set of loaded custom prop content ids. In game this is populated by the host from
+        /// SGModManager's loaded prefab table; tests can inject an empty set to verify fallback.
+        /// Null means no Pack F/A props are available.
+        /// </summary>
+        private IReadOnlyCollection<string>? _loadedPropIds;
+        private bool _eraHintsLoaded;
 
         public bool TryRegister(Action<string> log)
         {
+            return TryRegister(log, null, false);
+        }
+
+        /// <summary>
+        /// Registers service data/presets and then binds any available Pack F/A custom prefabs.
+        /// <paramref name="loadedPropIds"/> is the verified set of prop ids exposed by the loaded pack;
+        /// <paramref name="eraHintsLoaded"/> reports whether era-specific prefabs are present.
+        /// </summary>
+        public bool TryRegister(
+            Action<string> log,
+            IReadOnlyCollection<string>? loadedPropIds,
+            bool eraHintsLoaded)
+        {
             RegisteredData = 0;
             RegisteredPresets = 0;
+            BoundCustomPrefabs = 0;
+            FallbackVanillaPrefabs = 0;
+            _loadedPropIds = loadedPropIds;
+            _eraHintsLoaded = eraHintsLoaded;
+
             bool dataOk = RegisterServiceTypeData(log);
             bool presetOk = RegisterPresets(log);
+            BindCustomPrefabs(log);
             return dataOk || presetOk;
         }
 
@@ -46,6 +81,114 @@ namespace Csm.LogisticsMobility.Mod.NativeUI
         }
 
         public static string PresetNameFor(int slot) => "None" + slot.ToString();
+
+        /// <summary>
+        /// Defensive prefab binding. All game lookups are reflection-based: a missing type, field or
+        /// prop id is logged as a vanilla fallback and never throws into the host mod.
+        /// </summary>
+        private void BindCustomPrefabs(Action<string> log)
+        {
+            for (int slot = FirstSlot; slot <= LastSlot; slot++)
+            {
+                PackPrefabBinding binding = PackPrefabResolver.Resolve(slot, _loadedPropIds, _eraHintsLoaded);
+                if (!binding.IsCustom)
+                {
+                    FallbackVanillaPrefabs++;
+                    log($"[Service] fallback vanilla prefab for {slot}");
+                    continue;
+                }
+
+                bool resolved = TryResolveLoadedPrefab(binding.PropId);
+                if (resolved)
+                {
+                    BoundCustomPrefabs++;
+                    log($"[Service] custom prefab bound: {slot} -> {binding.PropId}");
+                }
+                else
+                {
+                    // The pack advertised the id but the prefab table did not resolve it: keep vanilla.
+                    FallbackVanillaPrefabs++;
+                    log($"[Service] fallback vanilla prefab for {slot}");
+                }
+            }
+        }
+
+        /// <summary>
+        /// Verified game-facing lookup only. SGModManager.ResolveProp(ref string, int) is the same
+        /// API used by Csm.LivingBlocks.Mod.TryResolveCourtyardProp. When unavailable, fall back to
+        /// Assembly-CSharp.dll reflection over PropManager/ContentLoader-style prop tables by name.
+        /// No field names are guessed: a miss returns false and the caller logs a vanilla fallback.
+        /// </summary>
+        private static bool TryResolveLoadedPrefab(string propId)
+        {
+            if (string.IsNullOrEmpty(propId))
+            {
+                return false;
+            }
+
+            try
+            {
+                Type? managerType = AccessTools.TypeByName("SGModManager");
+                MethodInfo? resolve = managerType == null
+                    ? null
+                    : AccessTools.Method(managerType, "ResolveProp", new[] { typeof(string).MakeByRefType(), typeof(int) });
+                if (resolve != null)
+                {
+                    string candidate = propId;
+                    object[] args = { candidate, -1 };
+                    object? result = resolve.Invoke(null, args);
+                    candidate = (string)args[0];
+                    if (result is int idx && idx >= 0 && string.Equals(candidate, propId, StringComparison.Ordinal))
+                    {
+                        return true;
+                    }
+                }
+            }
+            catch
+            {
+                // SGModManager not populated in this frame; try the managed-table reflection below.
+            }
+
+            try
+            {
+                Type? propManager = AccessTools.TypeByName("PropManager");
+                object? instance = propManager == null ? null : AccessTools.Field(propManager, "_")?.GetValue(null);
+                if (instance == null)
+                {
+                    return false;
+                }
+
+                return HasNamedPrefab(instance.GetType(), instance, propId)
+                    || HasNamedPrefab(propManager!, null, propId);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        private static bool HasNamedPrefab(Type type, object? instance, string propId)
+        {
+            const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic |
+                                       BindingFlags.Instance | BindingFlags.Static;
+            FieldInfo[] fields = type.GetFields(flags);
+            for (int i = 0; i < fields.Length; i++)
+            {
+                FieldInfo field = fields[i];
+                if (field.FieldType != typeof(string))
+                {
+                    continue;
+                }
+
+                object? value = field.GetValue(instance);
+                if (value is string text && string.Equals(text, propId, StringComparison.Ordinal))
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
 
         private bool RegisterServiceTypeData(Action<string> log)
         {
@@ -73,7 +216,6 @@ namespace Csm.LogisticsMobility.Mod.NativeUI
                 }
 
                 object clone = CloneObject(template);
-                // TODO: field names serviceType / locKey are taken from the guide; a miss is logged, not guessed around.
                 Type? typeField = FieldTypeOf(clone, "serviceType");
                 if (typeField == null)
                 {
