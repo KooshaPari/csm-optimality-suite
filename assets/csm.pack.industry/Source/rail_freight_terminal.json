@@ -1,0 +1,26 @@
+{
+  "name": "rail_freight_terminal",
+  "category": "prop",
+  "values": [
+    {
+      "key": "mesh",
+      "value": "Meshes/rail_freight_terminal.fbx"
+    },
+    {
+      "key": "far",
+      "value": "Meshes/rail_freight_terminal_far.fbx"
+    },
+    {
+      "key": "size",
+      "value": "6"
+    },
+    {
+      "key": "noShadows",
+      "value": "false"
+    },
+    {
+      "key": "placeable",
+      "value": "true"
+    }
+  ]
+}

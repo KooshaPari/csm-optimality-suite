@@ -1,12 +1,12 @@
 ﻿# CSM Optimality Suite (`csm-optimality-suite`)
 
-Unified **11 active owned mods** (**3 code mods + 8 clean-room asset/style packs [5 prop packs totaling 34 props + 3 procedural growable building styles]**) gameplay, simulation, telemetry, and asset suite for **Citystate Metropolis** (verified against `Early Access v1.2`), backed by a pure, deterministic, integer-fixed-point C# 9.0 simulation core (`Csm.Optimality.Core`).
+Unified **12 active owned mods** (**3 code mods + 9 clean-room asset/style packs [6 prop packs totaling 41 props + 3 procedural growable building styles]**) gameplay, simulation, telemetry, and asset suite for **Citystate Metropolis** (verified against `Early Access v1.2`), backed by a pure, deterministic, integer-fixed-point C# 9.0 simulation core (`Csm.Optimality.Core`).
 
 > Two native DLC modules are **fused** replacements for the earlier floating-panel code mods: **DLC 1 `csm.logisticsmobility`** and **DLC 2 `csm.statecraftpulse`**. The five superseded floating-panel code mods (`csm.statecraft`, `csm.civicpulse`, `csm.realeconomy`, `csm.signalcontrol`, `csm.dynamicworld`) and any stray `csm.civismetropolis` folder are retired by `scripts\deploy-mods.ps1`. **`Mods\civis.metropolis` stays owned and untouched by its dedicated agent.** `csm.livingblocks` remains the upcoming pure-code DLC 3.
 
 ---
 
-## Included Deployed Mods (11 Active Owned — 3 Code + 5 Asset Packs [34 Props] + 3 Building Styles)
+## Included Deployed Mods (12 Active Owned — 3 Code + 6 Asset Packs [41 Props] + 3 Building Styles)
 
 | # | Mod Title | Deployed Folder | `mod.json` ID | Hotkey / Access | Summary |
 |---|---|---|---|---|---|
@@ -18,6 +18,7 @@ Unified **11 active owned mods** (**3 code mods + 8 clean-room asset/style packs
 | 4C | **CSM: World Styles & Civic Variety — Pack C (European Historic & Perimeter-Block Mixed-Use)** | `csm.pack.europe` | `c5a70003e9c441b8a72f6d19e84b3c05` | Placeable Props Menu | 6 clean-room procedurally generated original CC0-1.0 European props (`eu_haussmann_corner`, `eu_courtyard_perimeter`, `eu_canal_rowhouse`, `eu_corner_bakery_cafe`, `eu_modernist_civic_hall`, `eu_tram_plaza_kiosk`) with LOD0 + LOD1 far models (`assets/csm.pack.europe/`). |
 | 4D | **CSM: World Styles & Civic Variety — Pack D (East Asian & Global High-Density Mixed-Use)** | `csm.pack.eastasia` | `c5a70004d8e24f71b9a63c50e17a842d` | Placeable Props Menu | 6 clean-room procedurally generated original CC0-1.0 East Asian high-density props (`ea_shotengai_arcade`, `ea_pencil_tower`, `ea_mansion_midrise`, `ea_transit_station_plaza`, `ea_tech_datacenter`, `ea_pocket_shrine_garden`) with LOD0 + LOD1 far models (`assets/csm.pack.eastasia/`). |
 | 4E | **CSM: World Styles & Civic Variety — Pack E (Cold War to Modern Defense & Fortification Kit)** | `csm.pack.defense` | `c5a70005d9e24b71a84f3c6e1b902d5e` | Placeable Props Menu | 8 clean-room procedurally generated original CC0-1.0 defense and fortification props (`def_command_hq`, `def_sam_launcher_pad`, `def_airbase_hangar`, `def_mbt_revetment`, `def_helipad_fob`, `def_supply_depot`, `def_border_checkpoint`, `def_coastal_pier_battery`) with LOD0 + LOD1 far models (`assets/csm.pack.defense/`). |
+| 4F | **CSM: World Styles & Civic Variety — Pack F (Supply Chains & Heavy Industry)** | `csm.pack.industry` | `c6f60001e4b84d92a31c7f8e2b6f0001` | Placeable Props Menu | 7 clean-room original CC0-1.0 industrial and supply-chain props (`concrete_plant`, `brickworks`, `steel_mill`, `timber_yard`, `grain_silo`, `rail_freight_terminal`, `district_heating_plant`) with LOD0 + LOD1 far models, compiled via official `-modbuild` into 7 `.csmpkg` files (`assets/csm.pack.industry/`). |
 | 5A | **North American 5-over-1 & Brick Townhome Style** | `csm.style.american` | `c5b80001000040008000000000000001` | Growable Building Style (`estate:MC:MidRise`) | Clean-room CC0-1.0 procedural North American mid-rise residential style (`American_5over1_Brick.csmpkg`, 34 LOD0 + 34 LOD1 blocks, 28 `SG_*` prop anchors, `Source/`, `preview.png`, generator scripts) (`assets/csm.style.american/`). |
 | 5B | **European Haussmann & Courtyard Perimeter Style** | `csm.style.european` | `c5b80002000040008000000000000002` | Growable Building Style (`estate:UC:MidRise`) | Clean-room CC0-1.0 procedural European upper-class mid-rise residential style (`European_Haussmann_Perimeter.csmpkg`, 34 LOD0 + 34 LOD1 blocks, 24 `SG_*` prop anchors, `Source/`, `preview.png`, generator scripts) (`assets/csm.style.european/`). |
 | 5C | **East Asian High-Density Mixed-Use Style** | `csm.style.eastasian` | `c5b80003000040008000000000000003` | Growable Building Style (`estate:MC:HighRise`) | Clean-room CC0-1.0 procedural East Asian high-rise residential and mixed-use style (`EastAsian_HighDensity_MixedUse.csmpkg`, 34 LOD0 + 34 LOD1 blocks, 24 `SG_*` prop anchors, `Source/`, `preview.png`, generator scripts) (`assets/csm.style.eastasian/`). |
@@ -60,26 +61,26 @@ dotnet test  CsmOptimalitySuite.sln -c Release --no-build --disable-build-server
 python -B -m unittest discover -s tools/civic-advisor/tests -v
 ```
 
-Suite test coverage (`106 / 106` .NET tests + `14 / 14` Python advisor tests passing):
+Suite test coverage (`166 / 166` .NET tests + `18 / 18` Python advisor tests passing):
 - `tests/Csm.Optimality.Core.Tests` - core simulation, determinism, and codec tests
 - `tests/Csm.CivisMetropolis.Tests` - combined-arms roster, persistence, bounds, coexistence, convoy escrow, authority, upkeep
 - `tests/Csm.CivicPulse.Bridge.Tests` - loopback HTTP/MCP contract and headline sanitization
-- `tools/civic-advisor/tests` - 14 tests for the loopback MCP/REST newspaper and advisor daemon
+- `tools/civic-advisor/tests` - 18 tests for the loopback MCP/REST newspaper and advisor daemon
 
 ---
 
 ## Transactional Mod Deployment (`scripts/deploy-mods.ps1`)
 
-Deploys all **11 active owned mods** (**3 code mods + 8 clean-room asset/style packs**) cleanly into `%USERPROFILE%\AppData\LocalLow\Andy Sztark\Citystate Metropolis\Mods\` using staged validation, forbidden-DLL hygiene checks (blocks `0Harmony.dll`, `Newtonsoft.Json.dll`, `Assembly-CSharp*.dll`, `UnityEngine*.dll`), pre-swap backups outside `Mods\`, and a SHA-256 manifest (`.deploy-manifest.json`). Explicitly retires the 5 superseded floating-panel folders plus any stray `csm.civismetropolis`. Never touches `Mods\disabled.txt`, `Mods\civis.metropolis`, or any Workshop/third-party mods.
+Deploys all **12 active owned mods** (**3 code mods + 9 clean-room asset/style packs**) cleanly into `%USERPROFILE%\AppData\LocalLow\Andy Sztark\Citystate Metropolis\Mods\` using staged validation, forbidden-DLL hygiene checks (blocks `0Harmony.dll`, `Newtonsoft.Json.dll`, `Assembly-CSharp*.dll`, `UnityEngine*.dll`), pre-swap backups outside `Mods\`, and a SHA-256 manifest (`.deploy-manifest.json`). Explicitly retires the 5 superseded floating-panel folders plus any stray `csm.civismetropolis`. Never touches `Mods\disabled.txt`, `Mods\civis.metropolis`, or any Workshop/third-party mods.
 
 ```powershell
-# Build Release and deploy all 11 active owned mods transactionally
+# Build Release and deploy all 12 active owned mods transactionally
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\deploy-mods.ps1
 
 # Deploy already-built Release outputs without rebuilding
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\deploy-mods.ps1 -SkipBuild
 
-# Roll back all 11 managed mod folders to their exact pre-deploy backup state
+# Roll back all 12 managed mod folders to their exact pre-deploy backup state
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\deploy-mods.ps1 -Rollback
 ```
 
@@ -102,12 +103,12 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\clone-save-safe.ps
 
 ## Official `-modcheck` Verification (`scripts/run-modcheck-all.ps1`)
 
-Runs official `"Citystate Metropolis.exe" -modcheck` interactively (never `-batchmode`) across the 11 deployed mods via a one-shot interactive Windows Scheduled Task so Unity initializes DX11 cleanly even over SSH, writing per-mod `build-report.json` and `Player.log` files to `C:\Users\koosh\CodeProjects\temp\csm-modcheck-verify\`. To verify the two fused DLCs serially (one mod at a time):
+Runs official `"Citystate Metropolis.exe" -modcheck` interactively (never `-batchmode`) across the 12 deployed mods via a one-shot interactive Windows Scheduled Task so Unity initializes DX11 cleanly even over SSH, writing per-mod `build-report.json` and `Player.log` files to `C:\Users\koosh\CodeProjects\temp\csm-modcheck-verify\`. To verify the two fused DLCs serially (one mod at a time):
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\run-modcheck-all.ps1 -Mods csm.logisticsmobility,csm.statecraftpulse
 
-# All 11 active owned mods (default)
+# All 12 active owned mods (default)
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\run-modcheck-all.ps1
 ```
 

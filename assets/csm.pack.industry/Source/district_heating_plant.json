@@ -1,0 +1,26 @@
+{
+  "name": "district_heating_plant",
+  "category": "prop",
+  "values": [
+    {
+      "key": "mesh",
+      "value": "Meshes/district_heating_plant.fbx"
+    },
+    {
+      "key": "far",
+      "value": "Meshes/district_heating_plant_far.fbx"
+    },
+    {
+      "key": "size",
+      "value": "6"
+    },
+    {
+      "key": "noShadows",
+      "value": "false"
+    },
+    {
+      "key": "placeable",
+      "value": "true"
+    }
+  ]
+}

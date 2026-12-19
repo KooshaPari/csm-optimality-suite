@@ -1,0 +1,26 @@
+{
+  "name": "timber_yard",
+  "category": "prop",
+  "values": [
+    {
+      "key": "mesh",
+      "value": "Meshes/timber_yard.fbx"
+    },
+    {
+      "key": "far",
+      "value": "Meshes/timber_yard_far.fbx"
+    },
+    {
+      "key": "size",
+      "value": "6"
+    },
+    {
+      "key": "noShadows",
+      "value": "false"
+    },
+    {
+      "key": "placeable",
+      "value": "true"
+    }
+  ]
+}

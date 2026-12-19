@@ -1,6 +1,6 @@
 ﻿<#
 .SYNOPSIS
-    Transactionally deploys all 11 active owned CSM Optimality Suite mods (3 code mods + 8 clean-room asset/style packs)
+    Transactionally deploys all 12 active owned CSM Optimality Suite mods (3 code mods + 9 clean-room asset/style packs)
     into Citystate Metropolis\Mods with pre-swap backup, forbidden-DLL hygiene enforcement, SHA-256 manifest
     (.deploy-manifest.json), and -Rollback support. Retires the 5 superseded floating-panel code mods plus
     csm.civismetropolis if present. Never modifies Mods\disabled.txt, Mods\civis.metropolis, or any Workshop / third-party mods.
@@ -83,7 +83,8 @@ $assetPacks = @(
     "csm.pack.northamerica",
     "csm.pack.europe",
     "csm.pack.eastasia",
-    "csm.pack.defense"
+    "csm.pack.defense",
+    "csm.pack.industry"
 )
 $buildingStyles = @(
     "csm.style.american",
@@ -100,6 +101,7 @@ $allModFolders = @(
     "csm.pack.europe",
     "csm.pack.eastasia",
     "csm.pack.defense",
+    "csm.pack.industry",
     "csm.style.american",
     "csm.style.european",
     "csm.style.eastasian"
@@ -114,7 +116,7 @@ $retiredFolders = @(
     "csm.dynamicworld",
     "csm.civismetropolis"
 )
-Write-Host "=== STAGING ALL $($allModFolders.Count) ACTIVE OWNED MODS (3 CODE + 8 ASSET/STYLE PACKS) ==="
+Write-Host "=== STAGING ALL $($allModFolders.Count) ACTIVE OWNED MODS (3 CODE + 9 ASSET/STYLE PACKS) ==="
 try {
     foreach ($spec in $codeMods) {
         $binDir = Join-Path $repoRoot ("src\" + $spec.Project + "\bin\Release\netstandard2.1")
