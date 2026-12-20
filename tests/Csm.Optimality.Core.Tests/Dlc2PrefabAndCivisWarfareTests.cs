@@ -16,13 +16,14 @@ namespace Csm.Optimality.Core.Tests
         };
 
         [Fact]
-        public void Slots27To29MapToVerifiedPackAPropNames()
+        public void Slots27To30MapToVerifiedPackAPropNames()
         {
             Assert.Equal("civic_city_hall", StatecraftCivicPrefabResolver.PropNameFor(27));
             Assert.Equal("civic_central_bank", StatecraftCivicPrefabResolver.PropNameFor(28));
-            Assert.Equal("civic_courthouse", StatecraftCivicPrefabResolver.PropNameFor(29));
+            Assert.Equal(string.Empty, StatecraftCivicPrefabResolver.PropNameFor(29)); // Connected City reserved
+            Assert.Equal("civic_courthouse", StatecraftCivicPrefabResolver.PropNameFor(30));
             Assert.Equal(string.Empty, StatecraftCivicPrefabResolver.PropNameFor(26));
-            Assert.Equal(string.Empty, StatecraftCivicPrefabResolver.PropNameFor(30));
+            Assert.Equal(string.Empty, StatecraftCivicPrefabResolver.PropNameFor(31));
         }
 
         [Fact]
@@ -36,14 +37,17 @@ namespace Csm.Optimality.Core.Tests
             StatecraftCivicPrefabBinding bank = StatecraftCivicPrefabResolver.Resolve(28, loaded);
             Assert.Equal(ManifestId + "/civic_central_bank", bank.PropId);
 
-            StatecraftCivicPrefabBinding court = StatecraftCivicPrefabResolver.Resolve(29, loaded);
+            StatecraftCivicPrefabBinding court = StatecraftCivicPrefabResolver.Resolve(30, loaded);
             Assert.Equal(ManifestId + "/civic_courthouse", court.PropId);
+
+            // Slot 29 is owned by Connected City (Cell Towers) and must never resolve as DLC 2.
+            Assert.False(StatecraftCivicPrefabResolver.IsDlc2Slot(29));
         }
 
         [Fact]
         public void AbsentOrDisabledPackFallsBackToVanillaForEverySlot()
         {
-            for (int slot = 27; slot <= 29; slot++)
+            for (int slot = 27; slot <= 30; slot++)
             {
                 Assert.False(StatecraftCivicPrefabResolver.Resolve(slot, null).IsCustom);
                 Assert.Equal(string.Empty, StatecraftCivicPrefabResolver.Resolve(slot, null).PropId);
@@ -51,7 +55,7 @@ namespace Csm.Optimality.Core.Tests
             }
 
             var unrelated = new HashSet<string> { "c5a70001e4b84d92a31c7f8e2b6d904a/civic_clinic" };
-            for (int slot = 27; slot <= 29; slot++)
+            for (int slot = 27; slot <= 30; slot++)
             {
                 Assert.False(StatecraftCivicPrefabResolver.Resolve(slot, unrelated).IsCustom);
             }
@@ -61,7 +65,7 @@ namespace Csm.Optimality.Core.Tests
         public void InvalidSlotsNeverBind()
         {
             var loaded = new HashSet<string>(AllPackAProps);
-            foreach (int slot in new[] { 16, 17, 26, 30, 31 })
+            foreach (int slot in new[] { 16, 17, 26, 29, 31 })
             {
                 Assert.False(StatecraftCivicPrefabResolver.IsDlc2Slot(slot));
                 Assert.False(StatecraftCivicPrefabResolver.Resolve(slot, loaded).IsCustom);

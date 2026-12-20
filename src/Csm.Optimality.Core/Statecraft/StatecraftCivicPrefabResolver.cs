@@ -5,7 +5,7 @@ using Csm.Optimality.Core.Logistics;
 namespace Csm.Optimality.Core.Statecraft
 {
     /// <summary>
-    /// Immutable resolution result for one DLC 2 civic service slot (27..29).
+    /// Immutable resolution result for one DLC 2 civic service slot (27, 28, 30).
     /// <see cref="PropId"/> is the full verbatim registered content id from SGModManager.propIDs
     /// (e.g. "c5a70001e4b84d92a31c7f8e2b6d904a/civic_city_hall"), or
     /// <see cref="string.Empty"/> when the pack is absent and the vanilla cloned template must stay.
@@ -32,10 +32,11 @@ namespace Csm.Optimality.Core.Statecraft
     public static class StatecraftCivicPrefabResolver
     {
         public const int FirstSlot = 27;
-        public const int LastSlot = 29;
+        public const int LastSlot = 30;
         public const int CityHallSlot = 27;
         public const int CentralBankSlot = 28;
-        public const int CourthouseSlot = 29;
+        public const int CourthouseSlot = 30;
+        public const int ConnectedCityReservedSlot = 29;
 
         public const string CityHallProp = "civic_city_hall";
         public const string CentralBankProp = "civic_central_bank";
@@ -48,7 +49,9 @@ namespace Csm.Optimality.Core.Statecraft
             CourthouseProp
         };
 
-        public static bool IsDlc2Slot(int slot) => slot >= FirstSlot && slot <= LastSlot;
+        /// <summary>True only for DLC 2 owned slots (27, 28, 30). Slot 29 is reserved for Connected City.</summary>
+        public static bool IsDlc2Slot(int slot) =>
+            slot == CityHallSlot || slot == CentralBankSlot || slot == CourthouseSlot;
 
         /// <summary>Returns the verified bare prop name for a DLC 2 slot, or empty for an invalid slot.</summary>
         public static string PropNameFor(int slot)

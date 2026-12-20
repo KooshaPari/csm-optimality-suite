@@ -10,33 +10,56 @@ using UnityEngine.UI;
 namespace Csm.StatecraftPulse.Mod.NativeUI
 {
     /// <summary>
-    /// Registers native civic buildings in safe free ServiceType slots 27..29 (strictly &lt; 32,
-    /// matching World.GodLoop's List&lt;LotUnit&gt;[32] allocation) and clones native build-bar buttons
-    /// into ToolManager._.eduHealthParent (27, 28) and ToolManager._.leisureParent (29).
+    /// Registers native civic buildings in safe free ServiceType slots 27, 28 and 30 (strictly &lt; 32,
+    /// matching World.GodLoop's List&lt;LotUnit&gt;[32] allocation). Slot 29 is deliberately NOT claimed:
+    /// it belongs to Connected City (Cell Towers). Clones native build-bar buttons into
+    /// ToolManager._.eduHealthParent (27, 28) and ToolManager._.leisureParent (30).
     /// LotData.serviceSubTo is int[16]; custom lots are tracked in CustomLotSlots keyed by lotIndex
     /// and serviceSubTo is never written at index 16 or above.
     ///
     /// Pack A civic prefab binding: when csm.civic.landmarks is loaded, verified prop ids collected
-    /// from SGModManager.propIDs are bound to slots 27..29 via StatecraftCivicPrefabResolver. If the
+    /// from SGModManager.propIDs are bound to slots 27, 28, 30 via StatecraftCivicPrefabResolver. If the
     /// pack is absent/disabled or the lookup misses, vanilla cloned templates are preserved.
     /// </summary>
     public sealed class StatecraftServiceRegistrar
     {
         public const int FirstSlot = 27;
-        public const int LastSlot = 29;
+        public const int LastSlot = 30;
         public const int CityHallSlot = 27;
         public const int CentralBankSlot = 28;
-        public const int CourthouseSlot = 29;
+        public const int CourthouseSlot = 30;
+        public const int ConnectedCityReservedSlot = 29;
         public const int ServiceSubToCapacity = 16;
 
-        private static readonly string[] Labels =
-        {
-            "City Hall / Parliament",
-            "Central Bank HQ",
-            "Municipal Courthouse",
-        };
+        /// <summary>The only slots this DLC claims. Slot 29 is reserved for Connected City.</summary>
+        public static readonly int[] OwnedSlots = { CityHallSlot, CentralBankSlot, CourthouseSlot };
 
-        /// <summary>lot.data.lotIndex to custom slot (27..29). Replaces serviceSubTo for custom slots.</summary>
+        /// <summary>True only for a slot owned by DLC 2 (27, 28 or 30); never slot 29.</summary>
+        public static bool IsOwnedSlot(int slot) =>
+            slot == CityHallSlot || slot == CentralBankSlot || slot == CourthouseSlot;
+
+        /// <summary>True when a ServiceTypeData slot is an unclaimed LEI entry (safe to allocate).</summary>
+        public static bool IsFreeLeiSlot(object? entry)
+        {
+            if (entry == null) return false;
+            try
+            {
+                object? estate = AccessTools.Field(entry.GetType(), "estateType")?.GetValue(entry);
+                if (estate == null || !string.Equals(estate.ToString(), "LEI", StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
+
+                object? locKey = AccessTools.Field(entry.GetType(), "locKey")?.GetValue(entry);
+                return string.IsNullOrEmpty(locKey as string);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        /// <summary>lot.data.lotIndex to custom slot (27, 28, 30). Replaces serviceSubTo for custom slots.</summary>
         public Dictionary<int, int> CustomLotSlots { get; } = new Dictionary<int, int>();
 
         public int RegisteredData { get; private set; }
@@ -49,15 +72,13 @@ namespace Csm.StatecraftPulse.Mod.NativeUI
 
         public static string PresetNameFor(int slot) => "None" + slot.ToString();
 
-        public static string GetSlotLabel(int slot)
+        public static string GetSlotLabel(int slot) => slot switch
         {
-            if (slot < FirstSlot || slot > LastSlot)
-            {
-                throw new ArgumentOutOfRangeException(nameof(slot));
-            }
-
-            return Labels[slot - FirstSlot];
-        }
+            CityHallSlot => "City Hall / Parliament",
+            CentralBankSlot => "Central Bank HQ",
+            CourthouseSlot => "Municipal Courthouse",
+            _ => throw new ArgumentOutOfRangeException(nameof(slot)),
+        };
 
         public static string ParentFieldFor(int slot) => slot <= CentralBankSlot ? "eduHealthParent" : "leisureParent";
 
@@ -133,13 +154,14 @@ namespace Csm.StatecraftPulse.Mod.NativeUI
         }
 
         /// <summary>
-        /// Binds verified Pack A civic prefabs to slots 27..29. All game lookups are reflection based:
+        /// Binds verified Pack A civic prefabs to slots 27, 28, 30. All game lookups are reflection based:
         /// a missing prefab keeps the vanilla clone and is logged as fallback, never thrown into the host.
         /// </summary>
         private void BindCustomPrefabs(Action<string> log)
         {
-            for (int slot = FirstSlot; slot <= LastSlot; slot++)
+            for (int i = 0; i < OwnedSlots.Length; i++)
             {
+                int slot = OwnedSlots[i];
                 StatecraftCivicPrefabBinding binding =
                     StatecraftCivicPrefabResolver.Resolve(slot, _loadedPropIds);
                 if (!binding.IsCustom || !TryResolveLoadedPrefab(binding.PropId))
@@ -237,8 +259,9 @@ namespace Csm.StatecraftPulse.Mod.NativeUI
             Type? designerType = AccessTools.TypeByName("LotDesigner");
             object? designer = designerType == null ? null : AccessTools.Field(designerType, "_")?.GetValue(null);
 
-            for (int slot = FirstSlot; slot <= LastSlot; slot++)
+            for (int i = 0; i < OwnedSlots.Length; i++)
             {
+                int slot = OwnedSlots[i];
                 string parentField = ParentFieldFor(slot);
                 GameObject? parent = ResolveParent(tool, parentField);
                 if (parent == null)
@@ -270,13 +293,13 @@ namespace Csm.StatecraftPulse.Mod.NativeUI
                 RegisteredButtons++;
             }
 
-            log($"[StatecraftBuildBar] registered {RegisteredButtons}/{LastSlot - FirstSlot + 1} civic service buttons (slots 27..29).");
+            log($"[StatecraftBuildBar] registered {RegisteredButtons}/{OwnedSlots.Length} civic service buttons (slots 27,28,30; 29 reserved).");
             return RegisteredButtons > 0;
         }
 
         public void TrackLot(int lotIndex, int slot)
         {
-            if (slot < FirstSlot || slot > LastSlot)
+            if (!IsOwnedSlot(slot))
             {
                 return;
             }
@@ -322,11 +345,18 @@ namespace Csm.StatecraftPulse.Mod.NativeUI
                 return false;
             }
 
-            for (int slot = FirstSlot; slot <= LastSlot; slot++)
+            for (int i = 0; i < OwnedSlots.Length; i++)
             {
+                int slot = OwnedSlots[i];
                 if (slot >= data.Length)
                 {
                     log($"[StatecraftService] serviceTypeData length {data.Length} <= slot {slot}; skipped.");
+                    continue;
+                }
+
+                if (!IsFreeLeiSlot(data.GetValue(slot)))
+                {
+                    log($"[StatecraftService] slot {slot} not a free LEI entry; skipped to avoid collision.");
                     continue;
                 }
 
@@ -345,7 +375,7 @@ namespace Csm.StatecraftPulse.Mod.NativeUI
                 RegisteredData++;
             }
 
-            log($"[StatecraftService] serviceTypeData slots written: {RegisteredData}/{LastSlot - FirstSlot + 1}.");
+            log($"[StatecraftService] serviceTypeData slots written: {RegisteredData}/{OwnedSlots.Length}.");
             return RegisteredData > 0;
         }
 
@@ -367,8 +397,9 @@ namespace Csm.StatecraftPulse.Mod.NativeUI
                 return false;
             }
 
-            for (int slot = FirstSlot; slot <= LastSlot; slot++)
+            for (int i = 0; i < OwnedSlots.Length; i++)
             {
+                int slot = OwnedSlots[i];
                 string name = PresetNameFor(slot);
                 if (ContainsPreset(list, name))
                 {
@@ -387,7 +418,7 @@ namespace Csm.StatecraftPulse.Mod.NativeUI
                 RegisteredPresets++;
             }
 
-            log($"[StatecraftService] servicePresets registered: {RegisteredPresets}/{LastSlot - FirstSlot + 1}.");
+            log($"[StatecraftService] servicePresets registered: {RegisteredPresets}/{OwnedSlots.Length}.");
             return RegisteredPresets > 0;
         }
 
@@ -407,6 +438,42 @@ namespace Csm.StatecraftPulse.Mod.NativeUI
             catch (Exception ex)
             {
                 log($"[StatecraftBuildBar] slot {slot} click failed: {ex.Message}");
+            }
+        }
+
+        /// <summary>Native sub-bar entry point: applies a civic preset and switches to Depot tool.</summary>
+        public void ApplyPresetForSlot(int slot, Action<string> log)
+        {
+            if (!IsOwnedSlot(slot)) return;
+            try
+            {
+                Type? toolType = AccessTools.TypeByName("ToolManager");
+                object? tool = toolType == null ? null : AccessTools.Field(toolType, "_")?.GetValue(null);
+                Type? designerType = AccessTools.TypeByName("LotDesigner");
+                object? designer = designerType == null ? null : AccessTools.Field(designerType, "_")?.GetValue(null);
+                GameObject? button = null;
+                if (tool != null)
+                {
+                    string parentField = ParentFieldFor(slot);
+                    GameObject? parent = ResolveParent(tool, parentField);
+                    button = parent?.transform.Find(PresetNameFor(slot))?.gameObject;
+                }
+
+                if (button != null && designer != null)
+                {
+                    AccessTools.Method(designer.GetType(), "ApplyServicePreset", new[] { typeof(GameObject) })
+                        ?.Invoke(designer, new object[] { button });
+                }
+
+                if (tool != null)
+                {
+                    AccessTools.Method(tool.GetType(), "SwitchTool", new[] { typeof(string) })
+                        ?.Invoke(tool, new object[] { "Depot" });
+                }
+            }
+            catch (Exception ex)
+            {
+                log($"[StatecraftBuildBar] native preset slot {slot} failed: {ex.Message}");
             }
         }
 

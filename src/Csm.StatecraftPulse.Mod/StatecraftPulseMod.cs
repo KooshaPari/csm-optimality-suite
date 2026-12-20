@@ -14,13 +14,14 @@ using Csm.StatecraftPulse.Mod.HarmonyShims;
 using Csm.StatecraftPulse.Mod.NativeUI;
 using Csm.StatecraftPulse.Mod.UI;
 using Csm.StatecraftPulse.Mod.Visuals;
+using HarmonyLib;
 using UnityEngine;
 
 namespace Csm.StatecraftPulse.Mod
 {
     /// <summary>
     /// DLC 2 fused module: CSM: Statecraft, Central Bank &amp; Civic Pulse.
-    /// - Native build-bar Civic buildings (ServiceType slots 27..29 &lt; 32)
+    /// - Native build-bar Civic buildings (ServiceType slots 27, 28, 30 &lt; 32; 29 reserved for Connected City)
     /// - Native CsmStatecraft InfoView (Indicator 101): 3D building bars + 256x256 terrain heatmap + active-only district polylines
     /// - Native Census / CensusAgent / BudgetUI / News / Fireworks inspector &amp; event hooks
     /// - Diegetic Smoke + VPIGPropManager rallies &amp; festivals (zero billboard marker spam)
@@ -32,6 +33,8 @@ namespace Csm.StatecraftPulse.Mod
     {
         private const string SaveFileName = "statecraftpulse.csmopt";
         private const int MaxHistoryMonths = 120;
+        private const string CivicToolId = "StatecraftCivic";
+        private GameObject? _nativeCivicSubBar;
 
         public static StatecraftPulseMod? Instance { get; private set; }
 
@@ -167,11 +170,55 @@ namespace Csm.StatecraftPulse.Mod
                     msg => Log(msg),
                     CollectStatecraftLoadedPropIds());
                 Services.TryRegisterBuildBarButtons(msg => Log(msg));
+                TryInstallNativeCivicBar();
             }
 
             if (Settings.EnableOverlay)
             {
                 StatecraftOverlayRegistrar.TryRegisterOverlayButton(msg => Log(msg));
+            }
+        }
+
+        /// <summary>
+        /// Installs the native bottom-bar entry plus a three-button civic sub-bar. If native UI
+        /// resolution fails, the compact IMGUI diagnostics panel remains the fallback surface.
+        /// </summary>
+        private void TryInstallNativeCivicBar()
+        {
+            try
+            {
+                if (_nativeCivicSubBar != null) return;
+                Action<string> log = msg => Log(msg);
+                bool installed = NativeBottomBarKit.InstallBottomBarButton(
+                    CivicToolId, null!, "Statecraft Civic", log);
+                if (!installed)
+                {
+                    log("[StatecraftNativeBar] native bottom-bar unavailable; IMGUI diagnostics fallback stays active.");
+                    return;
+                }
+
+                GameObject? subBar = NativeBottomBarKit.CreateSubBar("CsmStatecraftCivicBar", log);
+                if (subBar == null) return;
+                for (int i = 0; i < StatecraftServiceRegistrar.OwnedSlots.Length; i++)
+                {
+                    int slot = StatecraftServiceRegistrar.OwnedSlots[i];
+                    int captured = slot;
+                    NativeBottomBarKit.AddClonedButton(
+                        subBar.transform,
+                        "CivicSlot" + slot,
+                        StatecraftServiceRegistrar.GetSlotLabel(slot),
+                        180f,
+                        () => Services.ApplyPresetForSlot(captured, log),
+                        log);
+                }
+
+                NativeBottomBarKit.RegisterToolHooks(
+                    Harmony, CivicToolId, subBar, null, log);
+                _nativeCivicSubBar = subBar;
+            }
+            catch (Exception ex)
+            {
+                LogWarning($"[StatecraftNativeBar] install failed: {ex.Message}; IMGUI fallback remains.");
             }
         }
 
@@ -245,13 +292,13 @@ namespace Csm.StatecraftPulse.Mod
             ui.AddText($"Playset: {Playset.SummaryLine}");
             ui.AddText($"Harmony: {SafeHarmony?.GetSummaryLine() ?? "Not initialized"}");
             ui.AddText($"Fiscal Mode: {taxNote}");
-            ui.AddText($"Build Bar (Slots 27..29): {Services.RegisteredButtons}/3 buttons | {Services.CustomLotSlots.Count} civic lots placed");
+            ui.AddText($"Build Bar (Slots 27,28,30; 29 reserved): {Services.RegisteredButtons}/3 buttons | {Services.CustomLotSlots.Count} civic lots placed");
             ui.AddText($"Overlay (Indicator {StatecraftOverlayRegistrar.ModIndicatorValue}): Active={StatecraftOverlayRegistrar.IsModOverlayActive} | Lot Scores={StatecraftOverlayRegistrar.ScoreCount}");
             ui.AddText($"Seasonal Engine: {LatestSchedule.Phase} (Sun {LatestSchedule.SunHourHundredths / 100.0:0.0}h) | HDRP: {hdrpNote}");
             ui.AddText($"MCP Bridge: {bridgeNote}");
             ui.AddText("Diagnostics Hotkey: Ctrl+Shift+1 (optional fallback window)");
 
-            ui.AddToggle("Enable Native Build-Bar Civic Buildings (27-29)", Settings.EnableBuildBar, v =>
+            ui.AddToggle("Enable Native Build-Bar Civic Buildings (27-30, 29 reserved)", Settings.EnableBuildBar, v =>
             {
                 Settings.EnableBuildBar = v;
                 SGModSettings.Save(this, Settings);
