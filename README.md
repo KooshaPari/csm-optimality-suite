@@ -1,4 +1,4 @@
-﻿# CSM Optimality Suite (`csm-optimality-suite`)
+# CSM Optimality Suite (`csm-optimality-suite`)
 
 Unified **14 active owned mods** (**3 code mods + 11 clean-room asset/style packs [8 prop packs totaling 51 props + 3 procedural growable building styles]**) gameplay, simulation, telemetry, and asset suite for **Citystate Metropolis** (verified against `Early Access v1.2`), backed by a pure, deterministic, integer-fixed-point C# 9.0 simulation core (`Csm.Optimality.Core`).
 
@@ -115,3 +115,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\run-modcheck-all.p
 ```
 
 See [DECISIONS.md](DECISIONS.md) for foundational architectural choices (`1A`, `2A`, `3A`, `4A`).
+
+### Era growable styles
+
+The owned deployment catalog contains **17 mods**: 3 code DLCs, 8 prop packs, and 6 building styles. The era styles are `csm.style.era_medieval` (Era 0–1), `csm.style.era_industrial` (Era 2), and `csm.style.era_midcentury` (Era 3). Build each style interactively with the official `-modbuild` tool, serialized, before deployment.
