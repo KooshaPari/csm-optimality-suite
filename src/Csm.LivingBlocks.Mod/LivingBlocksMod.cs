@@ -10,6 +10,7 @@ using Csm.Optimality.Core.LivingBlocks;
 using Csm.Optimality.Core.Persistence;
 using Csm.Optimality.Core.Placemaker;
 using Csm.Optimality.Shared;
+using HarmonyLib;
 using UnityEngine;
 
 namespace Csm.LivingBlocks.Mod
@@ -48,6 +49,8 @@ namespace Csm.LivingBlocks.Mod
     {
         public const string ModTitle = "CSM: District Placemaker & Platter";
         private const string SaveFileName = "placemaker.csmopt";
+        private const string PlacemakerToolId = "CsmPlacemaker";
+        private GameObject? _nativePlacemakerSubBar;
 
         private static readonly string[] PreferredCourtyardPropIds =
         {
@@ -157,7 +160,7 @@ namespace Csm.LivingBlocks.Mod
                 new Color(0.20f, 0.72f, 0.54f, 1f),
                 new Color(0.94f, 0.88f, 0.44f, 1f),
                 out _generatedIconTexture);
-            SGModAPI.AddToolButton(icon, $"{ModTitle} (Ctrl+Shift+3)", ToggleWindow);
+            SGModAPI.AddToolButton(icon, $"{ModTitle} (Ctrl+Shift+3)", OpenNativeOrFallback);
 
             // DLC 3 native InfoView 'CsmDistrictStyle' (Indicator 102) + native zoning bar.
             // Each registration is defensive: missing game members degrade gracefully.
@@ -175,6 +178,76 @@ namespace Csm.LivingBlocks.Mod
             int styleCount = DiscoverBuildingStyleIds().Count;
             _nativeStyleActions = styleCount > 0 ? new NativeZoningAction[styleCount] : null;
             RefreshDistrictStyleOverlay();
+            TryInstallNativePlacemakerBar(icon);
+        }
+
+        /// <summary>
+        /// Installs a native bottom-bar entry and placemaker sub-bar. If native UI resolution fails,
+        /// the existing SGModUIResources window remains the fallback surface (no floating IMGUI panel
+        /// is installed as primary).
+        /// </summary>
+        private void TryInstallNativePlacemakerBar(Sprite icon)
+        {
+            try
+            {
+                if (_nativePlacemakerSubBar != null) return;
+                Action<string> log = msg => Log(msg);
+                if (!NativeBottomBarKit.InstallBottomBarButton(
+                        PlacemakerToolId, icon, "District Placemaker", log))
+                {
+                    log("[PlacemakerNativeBar] native bottom-bar unavailable; settings window fallback stays active.");
+                    return;
+                }
+
+                GameObject? subBar = NativeBottomBarKit.CreateSubBar("CsmPlacemakerBar", log);
+                if (subBar == null) return;
+                AddNativeAction(subBar.transform, "DrawDistrict", "Draw District Polygon", NativeZoningAction.DistrictPolygonBrush, log);
+                AddNativeAction(subBar.transform, "StampPlatter", "Stamp Block Platter", NativeZoningAction.StampBlockPlatter, log);
+                AddNativeAction(subBar.transform, "Rotate15", "Rotate 15 Degrees", NativeZoningAction.RotatePlatter15, log);
+                AddNativeAction(subBar.transform, "StyleAmerican", "Style: American", NativeZoningAction.StyleAmerican, log);
+                AddNativeAction(subBar.transform, "StyleEuropean", "Style: European", NativeZoningAction.StyleEuropean, log);
+                AddNativeAction(subBar.transform, "StyleEastAsian", "Style: East Asian", NativeZoningAction.StyleEastAsian, log);
+                AddNativeAction(subBar.transform, "MaturityGate", "Maturity Gate", NativeZoningAction.StyleMaturityGate, log);
+
+                NativeBottomBarKit.RegisterToolHooks(Harmony, PlacemakerToolId, subBar, null, log);
+                _nativePlacemakerSubBar = subBar;
+            }
+            catch (Exception ex)
+            {
+                LogWarning($"[PlacemakerNativeBar] install failed: {ex.Message}; settings window fallback remains.");
+            }
+        }
+
+        private void AddNativeAction(Transform parent, string name, string label, NativeZoningAction action, Action<string> log)
+        {
+            NativeZoningAction captured = action;
+            NativeBottomBarKit.AddClonedButton(
+                parent, name, label, 190f, () => HandleNativeZoningAction(captured), log);
+        }
+
+        /// <summary>Primary click path: switch to the native tool; fall back to the settings window.</summary>
+        private void OpenNativeOrFallback()
+        {
+            if (_nativePlacemakerSubBar != null)
+            {
+                try
+                {
+                    Type? toolType = AccessTools.TypeByName("ToolManager");
+                    object? tool = toolType == null ? null : AccessTools.Field(toolType, "_")?.GetValue(null);
+                    if (tool != null)
+                    {
+                        AccessTools.Method(tool.GetType(), "SwitchTool", new[] { typeof(string) })
+                            ?.Invoke(tool, new object[] { PlacemakerToolId });
+                        return;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    LogWarning($"[PlacemakerNativeBar] switch failed: {ex.Message}; opening fallback window.");
+                }
+            }
+
+            ToggleWindow();
         }
 
         public override void OnLoadData(string folder)
@@ -1138,7 +1211,7 @@ namespace Csm.LivingBlocks.Mod
             bool rebound = _rebindableKey != null && _rebindableKey.key != KeyCode.None && _rebindableKey.Down;
             if (combo || rebound)
             {
-                ToggleWindow();
+                OpenNativeOrFallback();
             }
 
             if (IsPaintingDistrict && !Raycaster.overUI)
