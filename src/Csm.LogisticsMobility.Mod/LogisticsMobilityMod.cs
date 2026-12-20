@@ -1,6 +1,8 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.IO;
+using HarmonyLib;
+using UnityEngine;
 using Csm.LogisticsMobility.Mod.Construction;
 using Csm.LogisticsMobility.Mod.HarmonyShims;
 using Csm.LogisticsMobility.Mod.NativeUI;
@@ -15,14 +17,16 @@ namespace Csm.LogisticsMobility.Mod
 {
     /// <summary>
     /// DLC 1 fused module. Hosts the Outside Connections engine, coroutine-safe NonMonetaryConstructionGate
-    /// bridge, KeyedSaveCodec persistence (save version 1), native build-bar buttons (service slots 17..26),
-    /// and Overlays.GetBuildingBar integration.
+    /// bridge, KeyedSaveCodec persistence (save version 1), native build-bar buttons (logical services
+    /// 17..26 mapped to dynamically allocated free ServiceType slots), and Overlays.GetBuildingBar integration.
     /// </summary>
     public sealed class LogisticsMobilityMod : SGCodeMod
     {
         public const string DisplayTitle = "CSM: Logistics & Mobility (DLC 1)";
         private const string OutsideSaveFile = "logisticsmobility.outside.csmopt";
         private const string GateSaveFile = "logisticsmobility.gate.csmopt";
+        private const string LogisticsToolId = "CsmLogistics";
+        private GameObject? _nativeLogisticsSubBar;
 
         public static LogisticsMobilityMod? Instance { get; private set; }
 
@@ -110,9 +114,67 @@ namespace Csm.LogisticsMobility.Mod
                 NativeServiceRegistrar.TryCollectLoadedPropIds(Log, out var loadedPropIds, out bool eraHintsLoaded);
                 Services.TryRegister(Log, loadedPropIds, eraHintsLoaded);
                 BuildBar.TryRegister(Log);
+                TryInstallNativeLogisticsBar();
             }
             NativeOverlaysRegistrar.TryRegisterOverlayButton(Log);
             RefreshEraState();
+        }
+
+        /// <summary>
+        /// Installs the native bottom-bar entry and a logistics sub-bar. The existing native
+        /// build-bar clones remain the authoritative service buttons; this surface gives DLC 1
+        /// a native tool entry instead of a floating IMGUI window.
+        /// </summary>
+        private void TryInstallNativeLogisticsBar()
+        {
+            try
+            {
+                if (_nativeLogisticsSubBar != null) return;
+                Action<string> log = Log;
+                if (!NativeBottomBarKit.InstallBottomBarButton(
+                        LogisticsToolId, null!, "Logistics & Mobility", log))
+                {
+                    log("[LogisticsNativeBar] native bottom-bar unavailable; build-bar clones remain active.");
+                    return;
+                }
+
+                GameObject? subBar = NativeBottomBarKit.CreateSubBar("CsmLogisticsBar", log);
+                if (subBar == null) return;
+                for (int slot = NativeServiceRegistrar.FirstSlot; slot <= NativeServiceRegistrar.LastSlot; slot++)
+                {
+                    int captured = slot;
+                    NativeBottomBarKit.AddClonedButton(
+                        subBar.transform,
+                        "LogisticsService" + slot,
+                        NativeBuildBarRegistrar.GetSlotLabel(slot),
+                        180f,
+                        () => SwitchToDepotFor(captured, log),
+                        log);
+                }
+
+                NativeBottomBarKit.RegisterToolHooks(Harmony, LogisticsToolId, subBar, null, log);
+                _nativeLogisticsSubBar = subBar;
+            }
+            catch (Exception ex)
+            {
+                LogWarning($"[LogisticsNativeBar] install failed: {ex.Message}; build-bar fallback remains.");
+            }
+        }
+
+        private static void SwitchToDepotFor(int slot, Action<string> log)
+        {
+            try
+            {
+                Type? toolType = AccessTools.TypeByName("ToolManager");
+                object? tool = toolType == null ? null : AccessTools.Field(toolType, "_")?.GetValue(null);
+                if (tool == null) return;
+                AccessTools.Method(tool.GetType(), "SwitchTool", new[] { typeof(string) })
+                    ?.Invoke(tool, new object[] { "Depot" });
+            }
+            catch (Exception ex)
+            {
+                log($"[LogisticsNativeBar] service {slot} switch failed: {ex.Message}");
+            }
         }
 
         /// <summary>
@@ -159,7 +221,7 @@ namespace Csm.LogisticsMobility.Mod
                     SGModSettings.Save(this, Settings);
                 });
             ui.AddToggle(
-                "Enable Native Build-Bar Custom Service Slots (17..26)",
+                "Enable Native Build-Bar Custom Services (dynamic free slots)",
                 Settings.EnableBuildBar,
                 v =>
                 {
@@ -357,9 +419,9 @@ namespace Csm.LogisticsMobility.Mod
             }
 
             int service = lot.data.service;
-            if (service >= NativeServiceRegistrar.FirstSlot && service <= NativeServiceRegistrar.LastSlot)
+            if (Services.LogicalSlotFor(service) >= 0)
             {
-                Services.TrackLot(lot.data.lotIndex, service);
+                Services.TrackPhysicalLot(lot.data.lotIndex, service);
                 PublishScore(lot);
             }
         }

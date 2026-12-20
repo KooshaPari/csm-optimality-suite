@@ -8,10 +8,14 @@ using HarmonyLib;
 namespace Csm.LogisticsMobility.Mod.NativeUI
 {
     /// <summary>
-    /// Registers real simulation data for custom ServiceType slots 17..26 by cloning an existing
+    /// Registers real simulation data for ten custom logistics services by cloning an existing
     /// vanilla EstateUtils.serviceTypeData entry and LotDesigner.servicePresets entry, then
     /// renaming them via reflection. Nothing is guessed: every member is looked up by name and a
-    /// miss is logged, not written around. Slots stay strictly below 32 (World.GodLoop ceiling).
+    /// miss is logged, not written around. Physical ServiceType slots stay strictly below 32
+    /// (World.GodLoop ceiling) and are allocated DYNAMICLY from the verified free LEI pool
+    /// [23,24,25,26,4,5,7], never the colliding slots 16..22 (other DLCs) or 29 (Connected City).
+    /// The logical slots 17..26 remain the stable service identity used by PackPrefabResolver and
+    /// by tests: only the game-facing physical ServiceType slot is dynamic.
     /// LotData.serviceSubTo is int[16]; custom lots are tracked in CustomLotSlots keyed by lotIndex
     /// and serviceSubTo is never written at index 16 or above.
     ///
@@ -25,6 +29,96 @@ namespace Csm.LogisticsMobility.Mod.NativeUI
         public const int FirstSlot = 17;
         public const int LastSlot = 26;
         public const int ServiceSubToCapacity = 16;
+
+        /// <summary>Verified free ServiceType pool (LEI entries, none owned by other DLCs).</summary>
+        public static readonly int[] PreferredFreeSlots = { 23, 24, 25, 26, 4, 5, 7 };
+
+        /// <summary>Collision slots that must never be claimed by DLC 1.</summary>
+        public static bool IsCollisionSlot(int slot) =>
+            (slot >= 16 && slot <= 22) || slot == 29;
+
+        /// <summary>logical service slot (17..26) to dynamically chosen physical ServiceType slot.</summary>
+        private readonly Dictionary<int, int> _logicalToPhysical = new Dictionary<int, int>();
+
+        /// <summary>Returns the physical slot claimed for a logical service, or -1 when unallocated.</summary>
+        public int PhysicalSlotFor(int logicalSlot) =>
+            _logicalToPhysical.TryGetValue(logicalSlot, out int physical) ? physical : -1;
+
+        /// <summary>Returns the logical service for a physical game ServiceType, or -1.</summary>
+        public int LogicalSlotFor(int physicalSlot)
+        {
+            foreach (KeyValuePair<int, int> kv in _logicalToPhysical)
+            {
+                if (kv.Value == physicalSlot) return kv.Key;
+            }
+
+            return -1;
+        }
+
+        /// <summary>Tracks a lot placed with a physical ServiceType, mapping it back to logical service.</summary>
+        public void TrackPhysicalLot(int lotIndex, int physicalSlot)
+        {
+            int logical = LogicalSlotFor(physicalSlot);
+            if (logical >= 0) CustomLotSlots[lotIndex] = logical;
+        }
+
+        /// <summary>True when a ServiceTypeData entry is a free LEI slot (safe to claim).</summary>
+        private static bool IsFreeLeiSlot(object? entry)
+        {
+            if (entry == null) return false;
+            try
+            {
+                object? estate = AccessTools.Field(entry.GetType(), "estateType")?.GetValue(entry);
+                if (estate == null || !string.Equals(estate.ToString(), "LEI", StringComparison.OrdinalIgnoreCase))
+                {
+                    return false;
+                }
+
+                object? locKey = AccessTools.Field(entry.GetType(), "locKey")?.GetValue(entry);
+                return string.IsNullOrEmpty(locKey as string);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Allocates one free physical slot per logical service from PreferredFreeSlots, skipping
+        /// any slot that is not a free LEI entry at runtime. Falls back to any other free LEI slot
+        /// below 32 when the preferred pool is exhausted. Never touches collision slots.
+        /// </summary>
+        private void AllocatePhysicalSlots(Array data, Action<string> log)
+        {
+            _logicalToPhysical.Clear();
+            var used = new HashSet<int>();
+            foreach (int candidate in PreferredFreeSlots)
+            {
+                if (candidate >= 0 && candidate < data.Length && !used.Contains(candidate)
+                    && IsFreeLeiSlot(data.GetValue(candidate)) && !IsCollisionSlot(candidate))
+                {
+                    used.Add(candidate);
+                }
+            }
+
+            for (int slot = 0; slot < data.Length && used.Count < (LastSlot - FirstSlot + 1); slot++)
+            {
+                if (IsCollisionSlot(slot) || used.Contains(slot)) continue;
+                if (IsFreeLeiSlot(data.GetValue(slot))) used.Add(slot);
+            }
+
+            int index = 0;
+            foreach (int physical in used)
+            {
+                if (index >= LastSlot - FirstSlot + 1) break;
+                int logical = FirstSlot + index;
+                _logicalToPhysical[logical] = physical;
+                index++;
+            }
+
+            log($"[Service] dynamic slot map: {_logicalToPhysical.Count}/10 logical services allocated " +
+                $"from free LEI pool (collision slots 16..22,29 excluded).");
+        }
 
         /// <summary>lot.data.lotIndex to custom slot. Replaces serviceSubTo for custom slots.</summary>
         public Dictionary<int, int> CustomLotSlots { get; } = new Dictionary<int, int>();
@@ -269,11 +363,14 @@ namespace Csm.LogisticsMobility.Mod.NativeUI
                 return false;
             }
 
+            AllocatePhysicalSlots(data, log);
+
             for (int slot = FirstSlot; slot <= LastSlot; slot++)
             {
-                if (slot >= data.Length)
+                int physical = PhysicalSlotFor(slot);
+                if (physical < 0 || physical >= data.Length)
                 {
-                    log($"[Service] serviceTypeData length {data.Length} <= slot {slot}; skipped.");
+                    log($"[Service] no free physical slot for logical service {slot}; skipped.");
                     continue;
                 }
 
@@ -285,10 +382,10 @@ namespace Csm.LogisticsMobility.Mod.NativeUI
                     continue;
                 }
 
-                object typed = typeField.IsEnum ? Enum.ToObject(typeField, slot) : (object)slot;
+                object typed = typeField.IsEnum ? Enum.ToObject(typeField, physical) : (object)physical;
                 SetFieldIfExists(clone, "serviceType", typed);
                 SetFieldIfExists(clone, "locKey", "mod.logistics." + PresetNameFor(slot));
-                data.SetValue(clone, slot);
+                data.SetValue(clone, physical);
                 RegisteredData++;
             }
 
