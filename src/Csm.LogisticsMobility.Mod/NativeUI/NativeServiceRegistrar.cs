@@ -31,11 +31,15 @@ namespace Csm.LogisticsMobility.Mod.NativeUI
         public const int ServiceSubToCapacity = 16;
 
         /// <summary>Verified free ServiceType pool (LEI entries, none owned by other DLCs).</summary>
-        public static readonly int[] PreferredFreeSlots = { 23, 24, 25, 26, 4, 5, 7 };
+        public static readonly int[] PreferredFreeSlots = { 23, 24, 25, 26, 31, 4, 5, 7 };
 
-        /// <summary>Collision slots that must never be claimed by DLC 1.</summary>
+        /// <summary>
+        /// Slots DLC 1 must never claim: 16..22 (other DLCs), 29 (Connected City / Cell Towers),
+        /// and 27/28/30 (DLC 2 Statecraft civic buildings). Excluding these makes DLC 1 skip
+        /// rather than steal a slot another owned mod needs.
+        /// </summary>
         public static bool IsCollisionSlot(int slot) =>
-            (slot >= 16 && slot <= 22) || slot == 29;
+            (slot >= 16 && slot <= 22) || slot == 29 || slot == 27 || slot == 28 || slot == 30;
 
         /// <summary>logical service slot (17..26) to dynamically chosen physical ServiceType slot.</summary>
         private readonly Dictionary<int, int> _logicalToPhysical = new Dictionary<int, int>();
