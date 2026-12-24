@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
 using Csm.Optimality.Core.Logistics;
+using Csm.Optimality.Core.Statecraft;
 using HarmonyLib;
 
 namespace Csm.LogisticsMobility.Mod.NativeUI
@@ -13,7 +14,7 @@ namespace Csm.LogisticsMobility.Mod.NativeUI
     /// renaming them via reflection. Nothing is guessed: every member is looked up by name and a
     /// miss is logged, not written around. Physical ServiceType slots stay strictly below 32
     /// (World.GodLoop ceiling) and are allocated DYNAMICLY from the verified free LEI pool
-    /// [23,24,25,26,4,5,7], never the colliding slots 16..22 (other DLCs) or 29 (Connected City).
+    /// [23,24,25,26,4,5,7], never the colliding slots 16..22 (other DLCs) or 29/30 (Connected City).
     /// The logical slots 17..26 remain the stable service identity used by PackPrefabResolver and
     /// by tests: only the game-facing physical ServiceType slot is dynamic.
     /// LotData.serviceSubTo is int[16]; custom lots are tracked in CustomLotSlots keyed by lotIndex
@@ -31,15 +32,15 @@ namespace Csm.LogisticsMobility.Mod.NativeUI
         public const int ServiceSubToCapacity = 16;
 
         /// <summary>Verified free ServiceType pool (LEI entries, none owned by other DLCs).</summary>
-        public static readonly int[] PreferredFreeSlots = { 23, 24, 25, 26, 31, 4, 5, 7 };
+        public static readonly int[] PreferredFreeSlots = { 23, 24, 25, 26, 4, 5, 7 };
 
         /// <summary>
         /// Slots DLC 1 must never claim: 16..22 (other DLCs), 29 (Connected City / Cell Towers),
-        /// and 27/28/30 (DLC 2 Statecraft civic buildings). Excluding these makes DLC 1 skip
+        /// 30 (Connected City / Data Centers), and 27/28/31 (DLC 2 preferred pool). Excluding these makes DLC 1 skip
         /// rather than steal a slot another owned mod needs.
         /// </summary>
         public static bool IsCollisionSlot(int slot) =>
-            (slot >= 16 && slot <= 22) || slot == 29 || slot == 27 || slot == 28 || slot == 30;
+            CivicServiceSlotPolicy.IsReserved(slot) || CivicServiceSlotPolicy.IsCivicPreferred(slot);
 
         /// <summary>logical service slot (17..26) to dynamically chosen physical ServiceType slot.</summary>
         private readonly Dictionary<int, int> _logicalToPhysical = new Dictionary<int, int>();
@@ -105,7 +106,7 @@ namespace Csm.LogisticsMobility.Mod.NativeUI
                 }
             }
 
-            for (int slot = 0; slot < data.Length && used.Count < (LastSlot - FirstSlot + 1); slot++)
+            for (int slot = 0; slot < Math.Min(data.Length, 32) && used.Count < (LastSlot - FirstSlot + 1); slot++)
             {
                 if (IsCollisionSlot(slot) || used.Contains(slot)) continue;
                 if (IsFreeLeiSlot(data.GetValue(slot))) used.Add(slot);
@@ -121,7 +122,7 @@ namespace Csm.LogisticsMobility.Mod.NativeUI
             }
 
             log($"[Service] dynamic slot map: {_logicalToPhysical.Count}/10 logical services allocated " +
-                $"from free LEI pool (collision slots 16..22,29 excluded).");
+                $"from free LEI pool (collision slots 16..22,29/30 and civic pool 27/28/31 excluded).");
         }
 
         /// <summary>lot.data.lotIndex to custom slot. Replaces serviceSubTo for custom slots.</summary>

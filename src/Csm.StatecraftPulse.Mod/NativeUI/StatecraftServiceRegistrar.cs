@@ -10,16 +10,9 @@ using UnityEngine.UI;
 namespace Csm.StatecraftPulse.Mod.NativeUI
 {
     /// <summary>
-    /// Registers native civic buildings in safe free ServiceType slots 27, 28 and 30 (strictly &lt; 32,
-    /// matching World.GodLoop's List&lt;LotUnit&gt;[32] allocation). Slot 29 is deliberately NOT claimed:
-    /// it belongs to Connected City (Cell Towers). Clones native build-bar buttons into
-    /// ToolManager._.eduHealthParent (27, 28) and ToolManager._.leisureParent (30).
-    /// LotData.serviceSubTo is int[16]; custom lots are tracked in CustomLotSlots keyed by lotIndex
-    /// and serviceSubTo is never written at index 16 or above.
-    ///
-    /// Pack A civic prefab binding: when csm.civic.landmarks is loaded, verified prop ids collected
-    /// from SGModManager.propIDs are bound to slots 27, 28, 30 via StatecraftCivicPrefabResolver. If the
-    /// pack is absent/disabled or the lookup misses, vanilla cloned templates are preserved.
+    /// Civic identities 27/28/30 are logical only. Allocate physical free LEI slots below
+    /// 32 at scene readiness, excluding other DLCs (16..22) and Connected City (29/30).
+    /// Keep lot tracking and prop resolution logical, translating only at game boundaries.
     /// </summary>
     public sealed class StatecraftServiceRegistrar
     {
@@ -31,12 +24,48 @@ namespace Csm.StatecraftPulse.Mod.NativeUI
         public const int ConnectedCityReservedSlot = 29;
         public const int ServiceSubToCapacity = 16;
 
-        /// <summary>The only slots this DLC claims. Slot 29 is reserved for Connected City.</summary>
+        /// <summary>Stable logical identities, not physical ServiceType indices.</summary>
         public static readonly int[] OwnedSlots = { CityHallSlot, CentralBankSlot, CourthouseSlot };
 
-        /// <summary>True only for a slot owned by DLC 2 (27, 28 or 30); never slot 29.</summary>
+        /// <summary>True only for a logical DLC 2 identity (27, 28 or 30).</summary>
         public static bool IsOwnedSlot(int slot) =>
             slot == CityHallSlot || slot == CentralBankSlot || slot == CourthouseSlot;
+
+        private readonly Dictionary<int, int> _logicalToPhysical = new Dictionary<int, int>();
+
+        public int PhysicalSlotFor(int logical) =>
+            _logicalToPhysical.TryGetValue(logical, out int physical) ? physical : -1;
+
+        public int LogicalSlotFor(int physical)
+        {
+            foreach (var pair in _logicalToPhysical)
+                if (pair.Value == physical) return pair.Key;
+            return -1;
+        }
+
+        private static bool IsOurEntry(object? entry, int logical) => entry != null &&
+            Equals(AccessTools.Field(entry.GetType(), "locKey")?.GetValue(entry),
+                "mod.statecraft." + PresetNameFor(logical));
+
+        private void AllocatePhysicalSlots(Array data)
+        {
+            // Re-discover our own claims after scene/table recreation, without treating
+            // another mod's occupied slot as ours or shuffling identities on repeated calls.
+            _logicalToPhysical.Clear();
+            foreach (int logical in OwnedSlots)
+                for (int physical = 0; physical < Math.Min(data.Length, 32); physical++)
+                    if (!CivicServiceSlotPolicy.IsReserved(physical) && IsOurEntry(data.GetValue(physical), logical))
+                    {
+                        _logicalToPhysical[logical] = physical;
+                        break;
+                    }
+            int[] free = CivicServiceSlotPolicy.Discover(data.Length,
+                slot => !_logicalToPhysical.ContainsValue(slot) && IsFreeLeiSlot(data.GetValue(slot)));
+            int next = 0;
+            foreach (int logical in OwnedSlots)
+                if (!_logicalToPhysical.ContainsKey(logical) && next < free.Length)
+                    _logicalToPhysical[logical] = free[next++];
+        }
 
         /// <summary>True when a ServiceTypeData slot is an unclaimed LEI entry (safe to allocate).</summary>
         public static bool IsFreeLeiSlot(object? entry)
@@ -270,7 +299,9 @@ namespace Csm.StatecraftPulse.Mod.NativeUI
                     continue;
                 }
 
-                string expectedName = PresetNameFor(slot);
+                int physical = PhysicalSlotFor(slot);
+                if (physical < 0) continue;
+                string expectedName = PresetNameFor(physical);
                 if (parent.transform.Find(expectedName) != null)
                 {
                     RegisteredButtons++;
@@ -293,7 +324,7 @@ namespace Csm.StatecraftPulse.Mod.NativeUI
                 RegisteredButtons++;
             }
 
-            log($"[StatecraftBuildBar] registered {RegisteredButtons}/{OwnedSlots.Length} civic service buttons (slots 27,28,30; 29 reserved).");
+            log($"[StatecraftBuildBar] registered {RegisteredButtons}/{OwnedSlots.Length} civic service buttons (dynamic physical slots; 29/30 reserved).");
             return RegisteredButtons > 0;
         }
 
@@ -345,16 +376,23 @@ namespace Csm.StatecraftPulse.Mod.NativeUI
                 return false;
             }
 
+            AllocatePhysicalSlots(data);
             for (int i = 0; i < OwnedSlots.Length; i++)
             {
                 int slot = OwnedSlots[i];
-                if (slot >= data.Length)
+                int physical = PhysicalSlotFor(slot);
+                if (physical < 0 || physical >= data.Length)
                 {
-                    log($"[StatecraftService] serviceTypeData length {data.Length} <= slot {slot}; skipped.");
+                    log($"[StatecraftService] no free physical slot for logical service {slot}; skipped.");
                     continue;
                 }
 
-                if (!IsFreeLeiSlot(data.GetValue(slot)))
+                if (IsOurEntry(data.GetValue(physical), slot))
+                {
+                    RegisteredData++;
+                    continue;
+                }
+                if (!IsFreeLeiSlot(data.GetValue(physical)))
                 {
                     log($"[StatecraftService] slot {slot} not a free LEI entry; skipped to avoid collision.");
                     continue;
@@ -368,10 +406,11 @@ namespace Csm.StatecraftPulse.Mod.NativeUI
                     continue;
                 }
 
-                object typed = typeField.IsEnum ? Enum.ToObject(typeField, slot) : (object)slot;
+                object typed = typeField.IsEnum ? Enum.ToObject(typeField, physical) : (object)physical;
                 SetFieldIfExists(clone, "serviceType", typed);
                 SetFieldIfExists(clone, "locKey", "mod.statecraft." + PresetNameFor(slot));
-                data.SetValue(clone, slot);
+                data.SetValue(clone, physical);
+                log($"[StatecraftService] logical {slot} -> physical {physical}");
                 RegisteredData++;
             }
 
@@ -400,7 +439,9 @@ namespace Csm.StatecraftPulse.Mod.NativeUI
             for (int i = 0; i < OwnedSlots.Length; i++)
             {
                 int slot = OwnedSlots[i];
-                string name = PresetNameFor(slot);
+                int physical = PhysicalSlotFor(slot);
+                if (physical < 0) continue;
+                string name = PresetNameFor(physical);
                 if (ContainsPreset(list, name))
                 {
                     RegisteredPresets++;
@@ -456,7 +497,7 @@ namespace Csm.StatecraftPulse.Mod.NativeUI
                 {
                     string parentField = ParentFieldFor(slot);
                     GameObject? parent = ResolveParent(tool, parentField);
-                    button = parent?.transform.Find(PresetNameFor(slot))?.gameObject;
+                    button = parent?.transform.Find(PresetNameFor(PhysicalSlotFor(slot)))?.gameObject;
                 }
 
                 if (button != null && designer != null)

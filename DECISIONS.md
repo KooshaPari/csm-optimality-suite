@@ -34,3 +34,30 @@ This document records the foundational engineering decisions for the CSM Optimal
   - Prevents duplicate assembly loading, overlapping warfare mechanics, and conflicting Harmony hooks against the real `civis.metropolis` mod.
   - Guarantees **zero hotkey conflict** with vanilla `F7` (Mod Console), `F8` (Metropolis Sandbox Menu), and the dedicated `civis.metropolis` agent's `F9` / `F10` bindings.
   - Keeps `src/Csm.CivisMetropolis.Mod` in the repository strictly as archived reference/history without deploying it into `Mods\`.
+
+
+## 2026-12-24: Scene-ready civic registration and physical service slots
+
+- Verified Connected City 1.13.0, Workshop `2828020/3855728381/DataCenter.dll`,
+  with `ilspycmd`: custom ServiceType claims are **29 (Cell Towers)** and
+  **30 (Data Centers)**. Its other ServiceType values are **8/15** (donor
+  presets), **13/15** (vanilla utility economics), and **250** (Cell on Wheels
+  prop-tool button key, not a service-table slot).
+- The supplied playtest log already showed DLC 2's three props and presets
+  succeeding at scene readiness. The earlier zero-prop/missing-IList messages
+  came from its premature OnLoad call, unlike DLC 1's OnSceneReady-only path.
+  Remove that early call, rather than weakening verified prop-id filtering or
+  changing the known working IList schema.
+- Civic ids 27/28/30 remain stable logical identities for prop resolution and
+  lot tracking. Physical ServiceType indices are dynamically discovered from
+  free LEI entries, strictly below 32, never 16..22 or 29/30. Prefer 27/28/31,
+  which DLC 1 now leaves available. Skip gracefully if no capacity remains.
+- Translate at game-facing service writes, preset/button names and lot reads.
+  Recover own locKey claims on repeated registration to retain mappings and
+  avoid treating earlier civic registrations as foreign collisions.
+- All build, test, decompilation and deployment work runs on native desk-win
+  because the installed Windows game assemblies, Workshop DLL and interactive
+  official modcheck are there. Mac is only the SSH control/report surface.
+- Release verification exposed an existing BudgetUI API mismatch: the installed
+  game has `debt`, not `debtToGdp` (verified with ilspycmd). Retarget the existing
+  credit-rating/Gini annotation to the real debt text field to restore compilation.

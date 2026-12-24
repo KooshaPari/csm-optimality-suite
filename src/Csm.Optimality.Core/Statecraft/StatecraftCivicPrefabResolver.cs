@@ -5,7 +5,7 @@ using Csm.Optimality.Core.Logistics;
 namespace Csm.Optimality.Core.Statecraft
 {
     /// <summary>
-    /// Immutable resolution result for one DLC 2 civic service slot (27, 28, 30).
+    /// Immutable result for a logical DLC 2 civic identity (27, 28, 30), not a physical ServiceType.
     /// <see cref="PropId"/> is the full verbatim registered content id from SGModManager.propIDs
     /// (e.g. "c5a70001e4b84d92a31c7f8e2b6d904a/civic_city_hall"), or
     /// <see cref="string.Empty"/> when the pack is absent and the vanilla cloned template must stay.
@@ -49,7 +49,7 @@ namespace Csm.Optimality.Core.Statecraft
             CourthouseProp
         };
 
-        /// <summary>True only for DLC 2 owned slots (27, 28, 30). Slot 29 is reserved for Connected City.</summary>
+        /// <summary>True only for logical DLC 2 identities (27, 28, 30). Physical allocation excludes both 29 and 30.</summary>
         public static bool IsDlc2Slot(int slot) =>
             slot == CityHallSlot || slot == CentralBankSlot || slot == CourthouseSlot;
 

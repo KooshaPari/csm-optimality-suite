@@ -135,7 +135,7 @@ namespace Csm.StatecraftPulse.Mod.UI
                 $"Approval: {st.Approval.TotalApprovalBp / 100.0:0.0}% | Unrest: {st.UnrestLevel} ({st.UnrestScoreBp / 100.0:0.0}%)\n" +
                 $"Central Bank: {st.CentralBank.CreditRating} | Infl: {st.CentralBank.AnnualizedInflationBp / 100.0:0.0}% | Gini: {st.GiniBp / 10000.0:0.00}\n" +
                 $"Season/Day: {(day != null ? day.Season.ToString() : "Spring")} | {sched.Phase} (Sun {sched.SunHourHundredths / 100.0:0.0}h)\n" +
-                $"Civic Lots (27-29): {_mod.Services.CustomLotSlots.Count} | Overlay Active: {StatecraftOverlayRegistrar.IsModOverlayActive}\n" +
+                $"Civic Lots (logical 27/28/30): {_mod.Services.CustomLotSlots.Count} | Overlay Active: {StatecraftOverlayRegistrar.IsModOverlayActive}\n" +
                 $"Bridge (/mcp): {bridgeStatus}\n" +
                 $"Top Causal: {topCausal}";
         }

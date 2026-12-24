@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
@@ -21,7 +21,7 @@ namespace Csm.StatecraftPulse.Mod
 {
     /// <summary>
     /// DLC 2 fused module: CSM: Statecraft, Central Bank &amp; Civic Pulse.
-    /// - Native build-bar Civic buildings (ServiceType slots 27, 28, 30 &lt; 32; 29 reserved for Connected City)
+    /// - Native build-bar Civic buildings (logical ids 27, 28, 30, dynamically allocated ServiceType slots)
     /// - Native CsmStatecraft InfoView (Indicator 101): 3D building bars + 256x256 terrain heatmap + active-only district polylines
     /// - Native Census / CensusAgent / BudgetUI / News / Fireworks inspector &amp; event hooks
     /// - Diegetic Smoke + VPIGPropManager rallies &amp; festivals (zero billboard marker spam)
@@ -106,12 +106,8 @@ namespace Csm.StatecraftPulse.Mod
 
             CrossModBus.RegisterStatecraftLoaded();
 
-            if (Settings.EnableBuildBar)
-            {
-                Services.TryRegisterServiceDataAndPresets(
-                    msg => Log(msg),
-                    CollectStatecraftLoadedPropIds());
-            }
+            // Like DLC 1, wait for OnSceneReady: OnLoad precedes asset loading and
+            // LotDesigner initialization, and other mods still need to claim their services.
 
             if (!_eventsSubscribed)
             {
@@ -292,7 +288,7 @@ namespace Csm.StatecraftPulse.Mod
             ui.AddText($"Playset: {Playset.SummaryLine}");
             ui.AddText($"Harmony: {SafeHarmony?.GetSummaryLine() ?? "Not initialized"}");
             ui.AddText($"Fiscal Mode: {taxNote}");
-            ui.AddText($"Build Bar (Slots 27,28,30; 29 reserved): {Services.RegisteredButtons}/3 buttons | {Services.CustomLotSlots.Count} civic lots placed");
+            ui.AddText($"Build Bar (dynamic physical slots; 29/30 reserved): {Services.RegisteredButtons}/3 buttons | {Services.CustomLotSlots.Count} civic lots placed");
             ui.AddText($"Overlay (Indicator {StatecraftOverlayRegistrar.ModIndicatorValue}): Active={StatecraftOverlayRegistrar.IsModOverlayActive} | Lot Scores={StatecraftOverlayRegistrar.ScoreCount}");
             ui.AddText($"Seasonal Engine: {LatestSchedule.Phase} (Sun {LatestSchedule.SunHourHundredths / 100.0:0.0}h) | HDRP: {hdrpNote}");
             ui.AddText($"MCP Bridge: {bridgeNote}");
@@ -403,9 +399,9 @@ namespace Csm.StatecraftPulse.Mod
         {
             if (lot == null || lot.data == null) return;
             int slot = lot.data.service;
-            if (slot >= StatecraftServiceRegistrar.FirstSlot && slot <= StatecraftServiceRegistrar.LastSlot)
+            if (Services.LogicalSlotFor(slot) >= 0)
             {
-                Services.TrackLot(lot.data.lotIndex, slot);
+                Services.TrackLot(lot.data.lotIndex, Services.LogicalSlotFor(slot));
             }
 
             PublishLotOverlayScore(lot);
@@ -526,10 +522,9 @@ namespace Csm.StatecraftPulse.Mod
             {
                 LotUnit? lot = lots[i];
                 if (lot != null && lot.data != null &&
-                    lot.data.service >= StatecraftServiceRegistrar.FirstSlot &&
-                    lot.data.service <= StatecraftServiceRegistrar.LastSlot)
+                    Services.LogicalSlotFor(lot.data.service) >= 0)
                 {
-                    Services.TrackLot(lot.data.lotIndex, lot.data.service);
+                    Services.TrackLot(lot.data.lotIndex, Services.LogicalSlotFor(lot.data.service));
                 }
             }
         }

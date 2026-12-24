@@ -291,13 +291,13 @@ namespace Csm.StatecraftPulse.Mod.HarmonyShims
                 string gini = (st.GiniBp / 10000.0).ToString("0.00");
                 string infl = (st.CentralBank.AnnualizedInflationBp / 100.0).ToString("0.0");
 
-                if (__instance.debtToGdp != null)
+                if (__instance.debt != null)
                 {
                     string tag = $" [{rating} | Gini {gini}]";
-                    string txt = __instance.debtToGdp.text ?? string.Empty;
+                    string txt = __instance.debt.text ?? string.Empty;
                     if (txt.IndexOf("Gini", StringComparison.Ordinal) < 0)
                     {
-                        __instance.debtToGdp.text = txt + tag;
+                        __instance.debt.text = txt + tag;
                     }
                 }
 
