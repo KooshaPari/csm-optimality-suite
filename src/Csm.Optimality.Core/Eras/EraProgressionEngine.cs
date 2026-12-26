@@ -241,6 +241,27 @@ namespace Csm.Optimality.Core.Eras
         }
 
         /// <summary>
+        /// Evaluates progression while retaining the last achieved settlement level, including
+        /// levels sharing an era (Hamlet and IndustrialCity). Use this overload for saved cities.
+        /// </summary>
+        public static EraProgressionResult EvaluateEraAndLevel(
+            EraId currentEra,
+            SettlementLevel currentLevel,
+            int population,
+            int maturityTier,
+            int unlockedIndustriesCount)
+        {
+            EraId era = ClampEra((int)currentEra);
+            SettlementLevel level = ClampLevel((int)currentLevel);
+            EraId levelEra = EraForLevel(level);
+            if (levelEra > era) era = levelEra;
+            EraProgressionResult evaluated = EvaluateEraAndLevel(
+                era, population, maturityTier, unlockedIndustriesCount);
+            if (evaluated.Level > level) level = evaluated.Level;
+            return new EraProgressionResult(evaluated.Era, level);
+        }
+
+        /// <summary>
         /// DLC 1 Outside Connections gate. Returns the six-mode allow-mask cumulative by era:
         /// Era0 Ped/Cart, Era1 +Ship/RiverQuay, Era2 +Train, Era3 +Vehicle/Highway +Plane,
         /// Era4 all six including Subway.
