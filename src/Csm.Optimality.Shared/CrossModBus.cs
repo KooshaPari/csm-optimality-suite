@@ -210,6 +210,37 @@ namespace Csm.Optimality.Shared
     public static class CrossModBus
     {
         private static readonly object Gate = new object();
+        private static EraProgressionSnapshot _latestEraProgression = EraProgressionSnapshot.LegacyUnlocked;
+
+        /// <summary>Publishes all era-dependent gates atomically, without coupling DLC lifetimes.</summary>
+        public static void PublishEraProgression(EraProgressionSnapshot snapshot)
+        {
+            if (snapshot == null) throw new ArgumentNullException(nameof(snapshot));
+            lock (Gate) { _latestEraProgression = snapshot; }
+        }
+
+        public static EraProgressionSnapshot GetEraProgressionSnapshot()
+        {
+            lock (Gate) { return _latestEraProgression; }
+        }
+
+        /// <summary>Retains all seven levels under a single read/evaluate/publish lock.</summary>
+        public static EraProgressionSnapshot AdvanceEraProgression(
+            int population, int maturityTier, int unlockedIndustriesCount)
+        {
+            lock (Gate)
+            {
+                _latestEraProgression = _latestEraProgression.Advance(
+                    population, maturityTier, unlockedIndustriesCount);
+                return _latestEraProgression;
+            }
+        }
+
+        public static void ClearCityEraProgression()
+        {
+            lock (Gate) { _latestEraProgression = EraProgressionSnapshot.LegacyUnlocked; }
+        }
+
         private static bool _statecraftLoaded;
         private static StatecraftBusSnapshot? _latestStatecraft;
         private static LivingBlocksBusSnapshot _latestLivingBlocks;
