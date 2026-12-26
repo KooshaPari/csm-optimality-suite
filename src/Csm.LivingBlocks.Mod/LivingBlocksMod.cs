@@ -69,9 +69,9 @@ namespace Csm.LivingBlocks.Mod
             false, false, false, false, false, "Initializing...");
         public LiveMapInfo MapInfo { get; private set; } = LiveMapInfo.DefaultVanilla;
         /// <summary>Current effective era for DLC 3 floor-cap/style gate.</summary>
-        public EraId CurrentEra { get; private set; } = EraId.Era4_Contemporary;
+        public EraId CurrentEra => CrossModBus.GetEraProgressionSnapshot().ActiveEra;
         /// <summary>Current settlement level derived from district maturity and era metrics.</summary>
-        public SettlementLevel CurrentSettlementLevel { get; private set; } = SettlementLevel.Metropolis;
+        public SettlementLevel CurrentSettlementLevel => CrossModBus.GetEraProgressionSnapshot().SettlementLevel;
         public GovernanceMaturityImpact LatestGovernanceImpact { get; private set; }
 
         public DistrictPlacemakerEngine Engine { get; } = new DistrictPlacemakerEngine();
@@ -201,6 +201,7 @@ namespace Csm.LivingBlocks.Mod
 
                 GameObject? subBar = NativeBottomBarKit.CreateSubBar("CsmPlacemakerBar", log);
                 if (subBar == null) return;
+                EraProgressionControls.Install(subBar.transform, log);
                 AddNativeAction(subBar.transform, "DrawDistrict", "Draw District Polygon", NativeZoningAction.DistrictPolygonBrush, log);
                 AddNativeAction(subBar.transform, "StampPlatter", "Stamp Block Platter", NativeZoningAction.StampBlockPlatter, log);
                 AddNativeAction(subBar.transform, "Rotate15", "Rotate 15 Degrees", NativeZoningAction.RotatePlatter15, log);
@@ -366,6 +367,8 @@ namespace Csm.LivingBlocks.Mod
                 v =>
                 {
                     Settings.EnableErasProgression = v;
+                    _eraSettingsApplied = false;
+                    if (!v) CrossModBus.PublishEraProgression(EraProgressionSnapshot.LegacyUnlocked);
                     RefreshEraState();
                     SGModSettings.Save(this, Settings);
                 });
@@ -375,6 +378,7 @@ namespace Csm.LivingBlocks.Mod
                 v =>
                 {
                     Settings.StartingEra = Math.Clamp(Mathf.RoundToInt(v), 0, 4);
+                    _eraSettingsApplied = false;
                     RefreshEraState();
                     SGModSettings.Save(this, Settings);
                 },
@@ -423,22 +427,14 @@ namespace Csm.LivingBlocks.Mod
             string throttle = LatestGovernanceImpact.HighUnrestGrowthThrottle ? "throttled" : "normal";
             return $"approval {gov.Value.ApprovalBp / 100.0:F0}%, unrest {gov.Value.UnrestScoreBp / 100.0:F0}% | growth {throttle} ({LatestGovernanceImpact.MaturityPressureBp:+0;-0;0} bp)";
         }
+        private bool _eraSettingsApplied;
         private void RefreshEraState()
         {
-            CurrentEra = EraProgressionEngine.ResolveStartingEra(
-                Settings.EnableErasProgression, Settings.StartingEra);
-            // Map the district maturity index (0..100) onto the finer-grained settlement levels.
-            // This advances monotonically with district maturity and never regresses the era.
-            int tier = CurrentMaturityTier();
-            if (tier < 0)
-            {
-                CurrentSettlementLevel = SettlementLevel.Encampment;
-            }
-            else
-            {
-                int level = Math.Clamp(tier + 2, 0, (int)SettlementLevel.Megacity);
-                CurrentSettlementLevel = (SettlementLevel)level;
-            }
+            if (_eraSettingsApplied) return;
+            _eraSettingsApplied = true;
+            if (Settings.EnableErasProgression && CrossModBus.GetEraProgressionSnapshot().Mode == EraProgressionMode.LegacyUnlocked)
+                CrossModBus.PublishEraProgression(new EraProgressionSnapshot(EraProgressionMode.EraCoupled,
+                    EraProgressionEngine.ClampEra(Settings.StartingEra), SettlementLevel.Encampment));
         }
 
         /// <summary>Maturity tier used for era floor-cap intersection (-1 = unknown/no cap).</summary>
@@ -448,7 +444,7 @@ namespace Csm.LivingBlocks.Mod
             {
                 return -1;
             }
-            int tier = LatestMaturitySummary.AverageTierHundredths / 20;
+            int tier = LatestMaturitySummary.AverageTierHundredths / 100;
             return Math.Clamp(tier, 0, 4);
         }
 
@@ -790,10 +786,9 @@ namespace Csm.LivingBlocks.Mod
             {
                 maxF = Math.Max(minF, (byte)8);
             }
-            if (Settings.EnableErasProgression)
+            if (CrossModBus.GetEraProgressionSnapshot().Mode == EraProgressionMode.EraCoupled)
             {
-                int eraCap = EraProgressionEngine.GetMaxAllowedFloors(
-                    CurrentEra, CurrentSettlementLevel, CurrentMaturityTier());
+                int eraCap = CrossModBus.GetEraProgressionSnapshot().GetMaxAllowedFloors(CurrentMaturityTier());
                 maxF = (byte)Math.Max(minF, Math.Min((int)maxF, eraCap));
             }
 
@@ -928,7 +923,8 @@ namespace Csm.LivingBlocks.Mod
 
                 MaturityEvaluationResult eval = EvaluateReadOnlyMaturity(lu);
                 count++;
-                tierSum += eval.RecommendedTier;
+                tierSum += CrossModBus.GetEraProgressionSnapshot().CapDistrictMaturityTier(eval.RecommendedTier);
+                EraProgressionControls.ObservedMaturityTier = (int)Math.Max(1L, tierSum / count);
                 compSum += eval.CompositeDesirabilityBp;
                 catSums[0] += eval.EffectiveAmenities.DailyNeedsBp;
                 catSums[1] += eval.EffectiveAmenities.MobilityBp;
@@ -1304,10 +1300,10 @@ namespace Csm.LivingBlocks.Mod
                     rule.DistrictPolygon);
                 maturityCapped = true;
             }
-            if (Settings.EnableErasProgression)
+            if (CrossModBus.GetEraProgressionSnapshot().Mode == EraProgressionMode.EraCoupled)
             {
-                int eraTier = maturity.LotCount > 0 ? Math.Clamp(maturity.AverageTierHundredths / 20, 0, 4) : -1;
-                int eraCap = EraProgressionEngine.GetMaxAllowedFloors(CurrentEra, CurrentSettlementLevel, eraTier);
+                int eraTier = maturity.LotCount > 0 ? Math.Clamp(maturity.AverageTierHundredths / 100, 1, 5) : -1;
+                int eraCap = CrossModBus.GetEraProgressionSnapshot().GetMaxAllowedFloors(eraTier);
                 if (effectiveRule.MaxFloors > eraCap)
                 {
                     byte cappedMax = (byte)Math.Max(effectiveRule.MinFloors, Math.Min((int)effectiveRule.MaxFloors, eraCap));
@@ -1406,7 +1402,10 @@ namespace Csm.LivingBlocks.Mod
                 return false;
             }
 
-            ld.buildingSetID = assignment.BuildingStyleId;
+            var era = CrossModBus.GetEraProgressionSnapshot();
+            string? filteredStyle = EraGrowableStylePolicy.Filter(era, assignment.BuildingStyleId);
+            if (filteredStyle == null) return false;
+            ld.buildingSetID = filteredStyle;
             if (assignment.MinFloors > 0)
             {
                 ld.zoningMinFloors = assignment.MinFloors;
@@ -1414,6 +1413,13 @@ namespace Csm.LivingBlocks.Mod
             if (assignment.MaxFloors > 0)
             {
                 ld.zoningMaxFloors = Math.Max(ld.zoningMinFloors, assignment.MaxFloors);
+            }
+
+            if (era.Mode == EraProgressionMode.EraCoupled)
+            {
+                byte cap = (byte)era.GetMaxAllowedFloors(Instance?.CurrentMaturityTier() ?? 1);
+                ld.zoningMinFloors = Math.Min(ld.zoningMinFloors, cap);
+                ld.zoningMaxFloors = Math.Min(ld.zoningMaxFloors, cap);
             }
 
             if (assignment.ColorPaletteIndex >= 0)

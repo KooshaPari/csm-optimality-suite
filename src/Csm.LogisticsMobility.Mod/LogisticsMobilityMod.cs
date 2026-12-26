@@ -32,7 +32,7 @@ namespace Csm.LogisticsMobility.Mod
 
         public LogisticsMobilitySettings Settings { get; private set; } = new LogisticsMobilitySettings();
         /// <summary>Current effective era for DLC 1 (Outside Connections gate + era recipes).</summary>
-        public EraId CurrentEra { get; private set; } = EraId.Era4_Contemporary;
+        public EraId CurrentEra => CrossModBus.GetEraProgressionSnapshot().ActiveEra;
         public OutsideConnectionsEngine Outside { get; } = new OutsideConnectionsEngine();
         public NonMonetaryConstructionGate Gate { get; } = new NonMonetaryConstructionGate();
         public NonMonetaryConstructionGateBridge GateBridge { get; }
@@ -140,6 +140,7 @@ namespace Csm.LogisticsMobility.Mod
 
                 GameObject? subBar = NativeBottomBarKit.CreateSubBar("CsmLogisticsBar", log);
                 if (subBar == null) return;
+                EraProgressionControls.Install(subBar.transform, log, includeMode: true);
                 for (int slot = NativeServiceRegistrar.FirstSlot; slot <= NativeServiceRegistrar.LastSlot; slot++)
                 {
                     int captured = slot;
@@ -163,6 +164,12 @@ namespace Csm.LogisticsMobility.Mod
 
         private static void SwitchToDepotFor(int slot, Action<string> log)
         {
+            if (!NativeBuildBarRegistrar.IsSlotAllowed(slot))
+            {
+                if (Instance?._nativeLogisticsSubBar != null)
+                    EraProgressionControls.ShowFeedback(Instance._nativeLogisticsSubBar, "Locked outside connection. " + EraProgressionControls.Describe(), log);
+                return;
+            }
             try
             {
                 Type? toolType = AccessTools.TypeByName("ToolManager");
@@ -236,6 +243,8 @@ namespace Csm.LogisticsMobility.Mod
                 v =>
                 {
                     Settings.EnableErasProgression = v;
+                    _eraSettingsApplied = false;
+                    if (!v) CrossModBus.PublishEraProgression(EraProgressionSnapshot.LegacyUnlocked);
                     RefreshEraState();
                     ApplyEraOutsideGate();
                     SGModSettings.Save(this, Settings);
@@ -246,6 +255,7 @@ namespace Csm.LogisticsMobility.Mod
                 v =>
                 {
                     Settings.StartingEra = Math.Clamp((int)v, 0, 4);
+                    _eraSettingsApplied = false;
                     RefreshEraState();
                     ApplyEraOutsideGate();
                     SGModSettings.Save(this, Settings);
@@ -356,10 +366,14 @@ namespace Csm.LogisticsMobility.Mod
                    $"unrest {_lastWarfareImpact.UnrestDeltaBp:+0;-0;0} bp";
         }
 
+        private bool _eraSettingsApplied;
         private void RefreshEraState()
         {
-            CurrentEra = EraProgressionEngine.ResolveStartingEra(
-                Settings.EnableErasProgression, Settings.StartingEra);
+            if (_eraSettingsApplied) return;
+            _eraSettingsApplied = true;
+            if (Settings.EnableErasProgression && CrossModBus.GetEraProgressionSnapshot().Mode == EraProgressionMode.LegacyUnlocked)
+                CrossModBus.PublishEraProgression(new EraProgressionSnapshot(EraProgressionMode.EraCoupled,
+                    EraProgressionEngine.ClampEra(Settings.StartingEra), SettlementLevel.Encampment));
         }
 
         /// <summary>
@@ -369,14 +383,14 @@ namespace Csm.LogisticsMobility.Mod
         /// </summary>
         private void ApplyEraOutsideGate()
         {
-            if (!Settings.EnableErasProgression)
+            if (CrossModBus.GetEraProgressionSnapshot().Mode == EraProgressionMode.LegacyUnlocked)
             {
                 return;
             }
 
             foreach (OutsideConnectionPoi poi in Outside.Pois.Values)
             {
-                if (!EraProgressionEngine.IsOutsideModeAllowed(CurrentEra, poi.Mode))
+                if (!CrossModBus.GetEraProgressionSnapshot().IsOutsideModeAllowed(poi.Mode))
                 {
                     Outside.SetPoiEnabled(poi.PoiId, false);
                 }
@@ -385,7 +399,7 @@ namespace Csm.LogisticsMobility.Mod
 
         private string GetAllowedOutsideModeSummary()
         {
-            IReadOnlyList<OutsideConnectionMode> modes = EraProgressionEngine.GetAllowedOutsideModes(CurrentEra);
+            IReadOnlyList<OutsideConnectionMode> modes = CrossModBus.GetEraProgressionSnapshot().UnlockedOutsideConnectionModes;
             return string.Join(", ", modes);
         }
 

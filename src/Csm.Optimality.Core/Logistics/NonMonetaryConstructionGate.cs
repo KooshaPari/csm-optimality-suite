@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using Csm.Optimality.Core.Persistence;
+using Csm.Optimality.Core.Eras;
 
 namespace Csm.Optimality.Core.Logistics
 {
@@ -50,15 +51,23 @@ namespace Csm.Optimality.Core.Logistics
 
     public static class ConstructionMaterialsCatalog
     {
-        public const int MaterialCount = 4;
+        public const int MaterialCount = 9;
         public const string StagingStubPropTag = "csm_opt_pallet_staging";
 
+        // Keep the historical four-good public recipe stable for legacy consumers.
         public static readonly IReadOnlyList<LogisticsGood> RequiredGoods = Array.AsReadOnly(new[]
+        {
+            LogisticsGood.Lumber, LogisticsGood.Concrete, LogisticsGood.Steel, LogisticsGood.ConstructionPrefabs
+        });
+
+        public static readonly IReadOnlyList<LogisticsGood> AllConstructionGoods = Array.AsReadOnly(new[]
         {
             LogisticsGood.Lumber,
             LogisticsGood.Concrete,
             LogisticsGood.Steel,
-            LogisticsGood.ConstructionPrefabs
+            LogisticsGood.ConstructionPrefabs,
+            LogisticsGood.Timber, LogisticsGood.Stone, LogisticsGood.IronOre,
+            LogisticsGood.Machinery, LogisticsGood.ConsumerGoods
         });
 
         public static bool IsConstructionMaterial(LogisticsGood good)
@@ -66,7 +75,9 @@ namespace Csm.Optimality.Core.Logistics
             return good == LogisticsGood.Lumber ||
                    good == LogisticsGood.Concrete ||
                    good == LogisticsGood.Steel ||
-                   good == LogisticsGood.ConstructionPrefabs;
+                   good == LogisticsGood.ConstructionPrefabs || good == LogisticsGood.Timber ||
+                   good == LogisticsGood.Stone || good == LogisticsGood.IronOre ||
+                   good == LogisticsGood.Machinery || good == LogisticsGood.ConsumerGoods;
         }
 
         public static int GetMaterialIndex(LogisticsGood good)
@@ -79,8 +90,12 @@ namespace Csm.Optimality.Core.Logistics
                     return 1;
                 case LogisticsGood.Steel:
                     return 2;
-                case LogisticsGood.ConstructionPrefabs:
-                    return 3;
+                case LogisticsGood.ConstructionPrefabs: return 3;
+                case LogisticsGood.Timber: return 4;
+                case LogisticsGood.Stone: return 5;
+                case LogisticsGood.IronOre: return 6;
+                case LogisticsGood.Machinery: return 7;
+                case LogisticsGood.ConsumerGoods: return 8;
                 default:
                     throw new ArgumentOutOfRangeException(nameof(good), $"Good {good} is not a construction material.");
             }
@@ -252,6 +267,9 @@ namespace Csm.Optimality.Core.Logistics
 
     public sealed class ConstructionLotEntry
     {
+        private bool? _eraStarterBootstrap;
+        public bool IsEraStarterBootstrap => _eraStarterBootstrap == true;
+
         private readonly long[] _required = new long[ConstructionMaterialsCatalog.MaterialCount];
         private readonly long[] _consumed = new long[ConstructionMaterialsCatalog.MaterialCount];
         private readonly List<MaterialFifoLot>[] _fifoLots = new List<MaterialFifoLot>[ConstructionMaterialsCatalog.MaterialCount];
@@ -311,6 +329,27 @@ namespace Csm.Optimality.Core.Logistics
             _required[3] = req.ConstructionPrefabs;
         }
 
+        /// <summary>Re-targets only outstanding physical demand, preserving all FIFO stock and consumption.</summary>
+        public void ApplyEraRecipe(EraProgressionSnapshot snapshot, bool starterBootstrap)
+        {
+            if (snapshot == null) throw new ArgumentNullException(nameof(snapshot));
+            if (IsConstructed) return;
+            if (!snapshot.RequiresNonMonetaryConstruction)
+            {
+                var legacy = ConstructionMaterialsCatalog.ComputeRequirements(FootprintWidthCells, FootprintDepthCells, Floors, DemandScaleBp);
+                foreach (var good in ConstructionMaterialsCatalog.AllConstructionGoods)
+                    _required[ConstructionMaterialsCatalog.GetMaterialIndex(good)] = legacy.GetAmount(good);
+                RefreshStatus();
+                return;
+            }
+            _eraStarterBootstrap ??= starterBootstrap;
+            var recipe = snapshot.GetConstructionRecipe(Floors, _eraStarterBootstrap.Value);
+            long units = Math.Max(1L, (long)FootprintWidthCells * FootprintDepthCells * Floors);
+            foreach (var good in ConstructionMaterialsCatalog.AllConstructionGoods)
+                _required[ConstructionMaterialsCatalog.GetMaterialIndex(good)] = recipe.Requires(good) ? units : 0L;
+            RefreshStatus();
+        }
+
         public long GetRequiredUnits(LogisticsGood good)
         {
             return _required[ConstructionMaterialsCatalog.GetMaterialIndex(good)];
@@ -355,9 +394,9 @@ namespace Csm.Optimality.Core.Logistics
         {
             get
             {
-                for (int i = 0; i < ConstructionMaterialsCatalog.RequiredGoods.Count; i++)
+                for (int i = 0; i < ConstructionMaterialsCatalog.AllConstructionGoods.Count; i++)
                 {
-                    if (GetMissingUnits(ConstructionMaterialsCatalog.RequiredGoods[i]) > 0L)
+                    if (GetMissingUnits(ConstructionMaterialsCatalog.AllConstructionGoods[i]) > 0L)
                     {
                         return false;
                     }
@@ -373,9 +412,9 @@ namespace Csm.Optimality.Core.Logistics
             {
                 long totalReq = 0L;
                 long totalCovered = 0L;
-                for (int i = 0; i < ConstructionMaterialsCatalog.RequiredGoods.Count; i++)
+                for (int i = 0; i < ConstructionMaterialsCatalog.AllConstructionGoods.Count; i++)
                 {
-                    LogisticsGood g = ConstructionMaterialsCatalog.RequiredGoods[i];
+                    LogisticsGood g = ConstructionMaterialsCatalog.AllConstructionGoods[i];
                     long req = GetRequiredUnits(g);
                     totalReq += req;
                     totalCovered += Math.Min(req, GetDeliveredTotalUnits(g));
@@ -426,6 +465,8 @@ namespace Csm.Optimality.Core.Logistics
             _consumed[idx] += taken;
             return taken;
         }
+
+        internal void RestoreEraBootstrap(bool value) => _eraStarterBootstrap = value;
 
         internal void RestoreCounters(LogisticsGood good, long required, long consumed)
         {
@@ -711,9 +752,9 @@ namespace Csm.Optimality.Core.Logistics
                 return eval;
             }
 
-            for (int i = 0; i < ConstructionMaterialsCatalog.RequiredGoods.Count; i++)
+            for (int i = 0; i < ConstructionMaterialsCatalog.AllConstructionGoods.Count; i++)
             {
-                LogisticsGood g = ConstructionMaterialsCatalog.RequiredGoods[i];
+                LogisticsGood g = ConstructionMaterialsCatalog.AllConstructionGoods[i];
                 long stillNeededToConsume = Math.Max(0L, lot.GetRequiredUnits(g) - lot.GetConsumedUnits(g));
                 if (stillNeededToConsume > 0L)
                 {
@@ -773,9 +814,9 @@ namespace Csm.Optimality.Core.Logistics
 
             foreach (ConstructionLotEntry lot in _lots.Values)
             {
-                for (int i = 0; i < ConstructionMaterialsCatalog.RequiredGoods.Count; i++)
+                for (int i = 0; i < ConstructionMaterialsCatalog.AllConstructionGoods.Count; i++)
                 {
-                    LogisticsGood g = ConstructionMaterialsCatalog.RequiredGoods[i];
+                    LogisticsGood g = ConstructionMaterialsCatalog.AllConstructionGoods[i];
                     long batchSum = 0L;
                     IReadOnlyList<MaterialFifoLot> batches = lot.GetFifoLots(g);
                     for (int b = 0; b < batches.Count; b++)
@@ -794,9 +835,9 @@ namespace Csm.Optimality.Core.Logistics
                 }
             }
 
-            for (int i = 0; i < ConstructionMaterialsCatalog.RequiredGoods.Count; i++)
+            for (int i = 0; i < ConstructionMaterialsCatalog.AllConstructionGoods.Count; i++)
             {
-                LogisticsGood g = ConstructionMaterialsCatalog.RequiredGoods[i];
+                LogisticsGood g = ConstructionMaterialsCatalog.AllConstructionGoods[i];
                 if (sumConsumed[i] != _totalConsumedByGood[i])
                 {
                     failureReason = $"Consumed mismatch for {g}: lot sum {sumConsumed[i]} != engine {_totalConsumedByGood[i]}.";
@@ -852,11 +893,12 @@ namespace Csm.Optimality.Core.Logistics
                 block.SetInt64(lp + "z_mm", ToMm(lot.WorldZ));
                 block.SetBool(lp + "byp", lot.BypassGateOverride);
                 block.SetBool(lp + "done", lot.IsConstructed);
+                block.SetBool(lp + "starter", lot.IsEraStarterBootstrap);
                 block.SetInt32(lp + "st", (int)lot.Status);
 
-                for (int m = 0; m < ConstructionMaterialsCatalog.RequiredGoods.Count; m++)
+                for (int m = 0; m < ConstructionMaterialsCatalog.AllConstructionGoods.Count; m++)
                 {
-                    LogisticsGood g = ConstructionMaterialsCatalog.RequiredGoods[m];
+                    LogisticsGood g = ConstructionMaterialsCatalog.AllConstructionGoods[m];
                     string mp = lp + "m" + m.ToString(CultureInfo.InvariantCulture) + ".";
                     block.SetInt64(mp + "req", lot.GetRequiredUnits(g));
                     block.SetInt64(mp + "con", lot.GetConsumedUnits(g));
@@ -940,9 +982,10 @@ namespace Csm.Optimality.Core.Logistics
                     Status = (ConstructionGateStatus)Math.Clamp(stRaw, 0, 3)
                 };
 
-                for (int m = 0; m < ConstructionMaterialsCatalog.RequiredGoods.Count; m++)
+                if (block.TryGetBool(lp + "starter", out bool starter, mode)) entry.RestoreEraBootstrap(starter);
+                for (int m = 0; m < ConstructionMaterialsCatalog.AllConstructionGoods.Count; m++)
                 {
-                    LogisticsGood g = ConstructionMaterialsCatalog.RequiredGoods[m];
+                    LogisticsGood g = ConstructionMaterialsCatalog.AllConstructionGoods[m];
                     string mp = lp + "m" + m.ToString(CultureInfo.InvariantCulture) + ".";
                     long req = block.TryGetInt64(mp + "req", out long rVal, mode) ? Math.Max(0L, rVal) : entry.GetRequiredUnits(g);
                     long con = block.TryGetInt64(mp + "con", out long cVal, mode) ? Math.Max(0L, cVal) : 0L;
@@ -985,9 +1028,9 @@ namespace Csm.Optimality.Core.Logistics
             int maxPallets = Math.Max(1, MaxPalletsPerMaterialPerLot);
             int globalIdx = 0;
 
-            for (int m = 0; m < ConstructionMaterialsCatalog.RequiredGoods.Count; m++)
+            for (int m = 0; m < ConstructionMaterialsCatalog.AllConstructionGoods.Count; m++)
             {
-                LogisticsGood g = ConstructionMaterialsCatalog.RequiredGoods[m];
+                LogisticsGood g = ConstructionMaterialsCatalog.AllConstructionGoods[m];
                 long avail = lot.GetAvailableUnits(g);
                 if (avail <= 0L)
                 {

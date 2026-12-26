@@ -1,4 +1,6 @@
 using System;
+using Csm.Optimality.Shared;
+using Csm.Optimality.Core.Eras;
 using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
@@ -463,8 +465,17 @@ namespace Csm.StatecraftPulse.Mod.NativeUI
             return RegisteredPresets > 0;
         }
 
+        public static bool IsEraAllowed(int slot) => CrossModBus.GetEraProgressionSnapshot().IsInstitutionAllowed(
+            EraCivicInstitution.TownHall) && (slot != CentralBankSlot ||
+                CrossModBus.GetEraProgressionSnapshot().ActiveEra >= EraId.Era2_EarlyIndustrial);
+
         private static void OnSlotClicked(object tool, object? designer, GameObject button, int slot, Action<string> log)
         {
+            if (!IsEraAllowed(slot))
+            {
+                EraProgressionControls.ShowFeedback(button, "Institution locked. " + EraProgressionControls.Describe(), log);
+                return;
+            }
             try
             {
                 if (designer != null)
@@ -486,6 +497,12 @@ namespace Csm.StatecraftPulse.Mod.NativeUI
         public void ApplyPresetForSlot(int slot, Action<string> log)
         {
             if (!IsOwnedSlot(slot)) return;
+            if (!IsEraAllowed(slot))
+            {
+                var anchor = GameObject.Find("CsmStatecraftCivicBar");
+                if (anchor != null) EraProgressionControls.ShowFeedback(anchor, "Institution locked. " + EraProgressionControls.Describe(), log);
+                return;
+            }
             try
             {
                 Type? toolType = AccessTools.TypeByName("ToolManager");

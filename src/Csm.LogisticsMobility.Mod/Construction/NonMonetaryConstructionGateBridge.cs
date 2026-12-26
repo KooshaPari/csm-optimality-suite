@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using Csm.Optimality.Core.Logistics;
+using Csm.Optimality.Core.Eras;
+using Csm.Optimality.Shared;
 
 namespace Csm.LogisticsMobility.Mod.Construction
 {
@@ -93,7 +95,7 @@ namespace Csm.LogisticsMobility.Mod.Construction
             }
 
             EvaluatedCount++;
-            _gate.RegisterOrUpdateLot(
+            ConstructionLotEntry entry = _gate.RegisterOrUpdateLot(
                 lotId,
                 string.IsNullOrWhiteSpace(label) ? $"Lot-{lotId}" : label,
                 Math.Max(1, footprintWidthCells),
@@ -102,6 +104,8 @@ namespace Csm.LogisticsMobility.Mod.Construction
                 worldX,
                 worldZ);
 
+            entry.ApplyEraRecipe(CrossModBus.GetEraProgressionSnapshot(),
+                _gate.Lots.Count <= EraProgressionEngine.StarterBootstrapLotCount);
             decision = _gate.EvaluateCanDevelopOrConstruct(lotId);
             if (!decision.AllowedToConstruct)
             {
@@ -164,7 +168,7 @@ namespace Csm.LogisticsMobility.Mod.Construction
             var freightPois = new List<OutsideConnectionPoi>();
             foreach (OutsideConnectionPoi poi in _outside.Pois.Values)
             {
-                if (poi.IsEnabled &&
+                if (poi.IsEnabled && CrossModBus.GetEraProgressionSnapshot().IsOutsideModeAllowed(poi.Mode) &&
                     poi.RemainingDailyFreightCapacity > 0L &&
                     OutsideConnectionCatalog.GetProfile(poi.Mode).SupportsFreight)
                 {
@@ -190,9 +194,9 @@ namespace Csm.LogisticsMobility.Mod.Construction
                     continue;
                 }
 
-                for (int m = 0; m < ConstructionMaterialsCatalog.RequiredGoods.Count; m++)
+                for (int m = 0; m < ConstructionMaterialsCatalog.AllConstructionGoods.Count; m++)
                 {
-                    LogisticsGood good = ConstructionMaterialsCatalog.RequiredGoods[m];
+                    LogisticsGood good = ConstructionMaterialsCatalog.AllConstructionGoods[m];
                     long missing = lot.GetMissingUnits(good);
                     if (missing <= 0L)
                     {

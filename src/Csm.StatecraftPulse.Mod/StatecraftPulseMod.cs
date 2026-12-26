@@ -195,6 +195,7 @@ namespace Csm.StatecraftPulse.Mod
 
                 GameObject? subBar = NativeBottomBarKit.CreateSubBar("CsmStatecraftCivicBar", log);
                 if (subBar == null) return;
+                EraProgressionControls.Install(subBar.transform, log);
                 for (int i = 0; i < StatecraftServiceRegistrar.OwnedSlots.Length; i++)
                 {
                     int slot = StatecraftServiceRegistrar.OwnedSlots[i];
@@ -425,6 +426,8 @@ namespace Csm.StatecraftPulse.Mod
 
                 if (isMonthTick)
                 {
+                    if (!StatecraftServiceRegistrar.IsEraAllowed(StatecraftServiceRegistrar.CentralBankSlot))
+                        Engine.State.CentralBank.MonthlyMoneyPrintMinor = 0L;
                     LatestTickResult = Engine.StepMonth(macro);
 
                     if (Engine.State.ElectionsHeld > _lastElectionCount)
@@ -672,9 +675,7 @@ namespace Csm.StatecraftPulse.Mod
         {
             if (Engine == null) return;
             EraLogisticsBusSnapshot? logistics = CrossModBus.GetEraLogisticsSnapshot();
-            EraId activeEra = logistics.HasValue
-                ? logistics.Value.Era
-                : EraId.Era4_Contemporary;
+            EraId activeEra = CrossModBus.GetEraProgressionSnapshot().ActiveEra;
             GovernanceMaturityImpact impact = CrossDlcFeedbackEngine.ComputeGovernanceMaturityImpact(
                 Engine.State.Approval.TotalApprovalBp,
                 Engine.State.UnrestScoreBp,
@@ -693,13 +694,21 @@ namespace Csm.StatecraftPulse.Mod
             if (BridgeServer == null) return;
 
             string crossDlcJson = BuildCrossDlcJson();
+            string eraJson = BuildEraFieldsJson();
             string snapshotJson = LatestSnapshot != null
-                ? $"{{\"population\":{LatestSnapshot.Macro.Population},\"approvalBp\":{Engine.State.Approval.TotalApprovalBp},\"unrest\":\"{Engine.State.UnrestLevel}\",\"creditRating\":\"{Engine.State.CentralBank.CreditRating}\",\"crossDlc\":{crossDlcJson}}}"
-                : "{\"status\":\"warming_up\"}";
+                ? $"{{{eraJson},\"population\":{LatestSnapshot.Macro.Population},\"approvalBp\":{Engine.State.Approval.TotalApprovalBp},\"unrest\":\"{Engine.State.UnrestLevel}\",\"creditRating\":\"{Engine.State.CentralBank.CreditRating}\",\"crossDlc\":{crossDlcJson}}}"
+                : "{" + eraJson + ",\"status\":\"warming_up\"}";
             string causalJson = BuildCausalJson(LatestCausalAlerts);
             string historyJson = "{\"months\":[" + string.Join(",", _historySummary) + "]}";
             string statecraftJson = BuildStatecraftSummaryJson(Engine.State);
             BridgeServer.UpdateSnapshots(snapshotJson, causalJson, historyJson, statecraftJson, crossDlcJson, statecraftLinked: true);
+        }
+
+        private static string BuildEraFieldsJson()
+        {
+            var era = CrossModBus.GetEraProgressionSnapshot();
+            return $"\"activeEra\":{(int)era.ActiveEra},\"settlementLevel\":{(int)era.SettlementLevel}," +
+                $"\"eraMode\":\"{era.Mode}\",\"maturityCeiling\":{era.DistrictMaturityTierCap}";
         }
 
         private string BuildCrossDlcJson()
@@ -717,7 +726,7 @@ namespace Csm.StatecraftPulse.Mod
                 $"\"conflictSeverityBp\":{warfare.ActiveConflictSeverityBp.ToString(CultureInfo.InvariantCulture)}," +
                 $"\"supplyDemandUnits\":{warfare.SupplyDemandUnits.ToString(CultureInfo.InvariantCulture)}," +
                 $"\"mobilizedRatioBp\":{warfare.MobilizedRatioBp.ToString(CultureInfo.InvariantCulture)}}}";
-            return $"{{\"logistics\":{logisticsJson},\"governance\":{governanceJson},\"civisWarfare\":{warfareJson}}}";
+            return $"{{{BuildEraFieldsJson()},\"logistics\":{logisticsJson},\"governance\":{governanceJson},\"civisWarfare\":{warfareJson}}}";
         }
         private static string BuildCausalJson(IReadOnlyList<CausalChain> chains)
         {

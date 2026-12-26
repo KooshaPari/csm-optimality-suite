@@ -1,4 +1,6 @@
 using System;
+using Csm.Optimality.Core.Logistics;
+using Csm.Optimality.Shared;
 using HarmonyLib;
 using UnityEngine;
 using UnityEngine.UI;
@@ -93,8 +95,27 @@ namespace Csm.LogisticsMobility.Mod.NativeUI
             return LastRegisteredCount > 0;
         }
 
+        public static bool IsSlotAllowed(int slot)
+        {
+            OutsideConnectionMode? mode = slot switch
+            {
+                17 => OutsideConnectionMode.HighwayCustoms,
+                18 => OutsideConnectionMode.PedBikeBorderGate,
+                19 => OutsideConnectionMode.ShorelineHarbor,
+                20 => OutsideConnectionMode.HeavyRailPortal,
+                21 => OutsideConnectionMode.AirspaceCargoGateway,
+                _ => null
+            };
+            return !mode.HasValue || CrossModBus.GetEraProgressionSnapshot().IsOutsideModeAllowed(mode.Value);
+        }
+
         private static void OnSlotClicked(object tool, object? designer, GameObject button, int slot, Action<string> log)
         {
+            if (!IsSlotAllowed(slot))
+            {
+                EraProgressionControls.ShowFeedback(button, "Locked outside connection. " + EraProgressionControls.Describe(), log);
+                return;
+            }
             try
             {
                 if (designer != null)
