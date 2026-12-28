@@ -9,7 +9,8 @@ namespace Csm.CivisMetropolis.Mod.Visuals
 {
     /// <summary>
     /// Single-draw-call SGModDraw tactical overlays + HDRP-safe cloned-material (Assets._.construction)
-    /// pooled placeholder unit &amp; explosion/smoke VFX renderer with hard active-VFX cap &amp; distance LOD culling.
+    /// pooled 3D procedural silhouette unit renderer + parabolic ballistic artillery/SAM arc trails
+    /// and explosion flash / rising smoke ring VFX with hard active-VFX cap &amp; distance LOD culling.
     /// </summary>
     internal sealed class PooledBattlefieldRenderer : IDisposable
     {
@@ -22,6 +23,7 @@ namespace Csm.CivisMetropolis.Mod.Visuals
             public GameObject Root = null!;
             public Renderer Renderer = null!;
             public Material Material = null!;
+            public Vector3 OriginPos;
             public float RemainingSeconds;
             public float TotalSeconds;
             public float BaseScale;
@@ -29,18 +31,33 @@ namespace Csm.CivisMetropolis.Mod.Visuals
             public bool Active;
         }
 
+        private sealed class PooledBallisticArcSlot
+        {
+            public Vec3 Start;
+            public Vec3 End;
+            public Color Color;
+            public float ApexMultiplier;
+            public float RemainingSeconds;
+            public float TotalSeconds;
+            public bool Active;
+        }
+
         private sealed class PooledUnitSlot
         {
             public GameObject Root = null!;
+            public MeshFilter MeshFilter = null!;
             public Renderer Renderer = null!;
             public Material Material = null!;
+            public UnitSilhouetteKind CurrentSilhouette = UnitSilhouetteKind.IfvApc;
             public bool Active;
         }
 
         private SGModDraw? _tacticalDraw;
+        private SGModDraw? _vfxDraw;
         private GameObject? _poolRoot;
         private readonly List<PooledUnitSlot> _unitPool = new List<PooledUnitSlot>();
         private readonly List<PooledVfxSlot> _vfxPool = new List<PooledVfxSlot>();
+        private readonly List<PooledBallisticArcSlot> _arcPool = new List<PooledBallisticArcSlot>();
         private readonly List<Material> _ownedMaterials = new List<Material>();
         private bool _disposed;
 
@@ -50,6 +67,7 @@ namespace Csm.CivisMetropolis.Mod.Visuals
 
         public int ActivePooledUnitMeshes { get; private set; }
         public int ActiveVfxCount { get; private set; }
+        public int ActiveBallisticArcCount { get; private set; }
         public int CulledUnitCount { get; private set; }
         public int DroppedVfxCount { get; private set; }
 
@@ -57,6 +75,7 @@ namespace Csm.CivisMetropolis.Mod.Visuals
         {
             MaxActiveVfx = Math.Clamp(maxActiveVfx, 4, 64);
             _tacticalDraw = new SGModDraw { visible = true };
+            _vfxDraw = new SGModDraw { visible = true };
             _poolRoot = new GameObject("CsmCivisBattlefieldPool");
             InitializePools();
         }
@@ -68,10 +87,11 @@ namespace Csm.CivisMetropolis.Mod.Visuals
                 return;
             }
 
-            // Pre-allocate HDRP-safe unit placeholder pool (lazily expanded up to MaxPooledUnits)
+            // Pre-allocate HDRP-safe procedural silhouette unit pool (lazily expanded up to MaxPooledUnits)
             PreallocateUnits(24);
-            // Pre-allocate hard-capped explosion/smoke VFX pool
+            // Pre-allocate hard-capped explosion/smoke VFX pool + ballistic arc tracer pool
             PreallocateVfx(MaxActiveVfx);
+            PreallocateArcs(MaxActiveVfx);
         }
 
         private void PreallocateUnits(int targetCount)
@@ -84,16 +104,13 @@ namespace Csm.CivisMetropolis.Mod.Visuals
             int capped = Math.Min(targetCount, MaxPooledUnits);
             while (_unitPool.Count < capped)
             {
-                GameObject go = GameObject.CreatePrimitive(PrimitiveType.Cube);
-                go.name = "CivisUnitMesh_" + _unitPool.Count;
+                var go = new GameObject("CivisUnitMesh_" + _unitPool.Count);
                 go.transform.SetParent(_poolRoot.transform, false);
-                Collider? col = go.GetComponent<Collider>();
-                if (col != null)
-                {
-                    UnityEngine.Object.Destroy(col);
-                }
 
-                Renderer rend = go.GetComponent<Renderer>();
+                MeshFilter mf = go.AddComponent<MeshFilter>();
+                mf.sharedMesh = ProceduralUnitMeshFactory.GetOrCreateMesh(UnitSilhouetteKind.IfvApc);
+
+                MeshRenderer rend = go.AddComponent<MeshRenderer>();
                 Material mat = CreateHdrpSafeMaterial(new Color(0.24f, 0.56f, 0.88f, 1f));
                 rend.sharedMaterial = mat;
                 go.SetActive(false);
@@ -101,10 +118,21 @@ namespace Csm.CivisMetropolis.Mod.Visuals
                 _unitPool.Add(new PooledUnitSlot
                 {
                     Root = go,
+                    MeshFilter = mf,
                     Renderer = rend,
                     Material = mat,
+                    CurrentSilhouette = UnitSilhouetteKind.IfvApc,
                     Active = false
                 });
+            }
+        }
+
+        private void PreallocateArcs(int targetCount)
+        {
+            int capped = Math.Clamp(targetCount, 4, 64);
+            while (_arcPool.Count < capped)
+            {
+                _arcPool.Add(new PooledBallisticArcSlot { Active = false });
             }
         }
 
@@ -200,16 +228,74 @@ namespace Csm.CivisMetropolis.Mod.Visuals
 
                 slot.Active = true;
                 slot.IsSmoke = isSmoke;
+                slot.OriginPos = worldPos;
                 slot.TotalSeconds = Math.Max(0.25f, durationSeconds);
                 slot.RemainingSeconds = slot.TotalSeconds;
                 slot.BaseScale = Math.Max(2f, baseScale);
                 slot.Material.color = isSmoke
                     ? new Color(0.28f, 0.28f, 0.30f, 1f)
-                    : new Color(0.98f, 0.46f, 0.12f, 1f);
+                    : new Color(1.00f, 0.62f, 0.14f, 1f);
                 slot.Root.transform.position = worldPos;
                 slot.Root.transform.localScale = Vector3.one * slot.BaseScale;
                 slot.Root.SetActive(true);
                 ActiveVfxCount++;
+                return true;
+            }
+
+            DroppedVfxCount++;
+            return false;
+        }
+
+        /// <summary>
+        /// Spawns a pooled parabolic ballistic artillery or SAM tracer arc strictly enforcing
+        /// the hard active-VFX cap and distance LOD culling.
+        /// </summary>
+        public bool TrySpawnBallisticArc(
+            Vector3 start,
+            Vector3 end,
+            bool isSamTrail,
+            float durationSeconds = 1.4f)
+        {
+            if (_disposed)
+            {
+                return false;
+            }
+
+            Vector3 camPos = GetCameraPosition();
+            Vector3 mid = (start + end) * 0.5f;
+            float maxDist = Math.Max(200f, VfxLodDistanceMeters);
+            if ((mid - camPos).sqrMagnitude > maxDist * maxDist)
+            {
+                DroppedVfxCount++;
+                return false;
+            }
+
+            int cap = Math.Clamp(MaxActiveVfx, 4, _arcPool.Count);
+            int totalActive = ActiveVfxCount + ActiveBallisticArcCount;
+            if (totalActive >= MaxActiveVfx)
+            {
+                DroppedVfxCount++;
+                return false;
+            }
+
+            for (int i = 0; i < cap; i++)
+            {
+                PooledBallisticArcSlot slot = _arcPool[i];
+                if (slot.Active)
+                {
+                    continue;
+                }
+
+                slot.Active = true;
+                slot.Start = new Vec3(start.x, start.y, start.z);
+                slot.End = new Vec3(end.x, end.y, end.z);
+                slot.Color = isSamTrail
+                    ? new Color(0.32f, 0.94f, 1.00f, 0.95f)
+                    : new Color(1.00f, 0.56f, 0.16f, 0.95f);
+                slot.ApexMultiplier = isSamTrail ? 0.26f : 0.16f;
+                slot.TotalSeconds = Math.Max(0.35f, durationSeconds);
+                slot.RemainingSeconds = slot.TotalSeconds;
+                ActiveBallisticArcCount++;
                 return true;
             }
 
@@ -223,6 +309,8 @@ namespace Csm.CivisMetropolis.Mod.Visuals
             {
                 return;
             }
+
+            _vfxDraw?.Clear();
 
             int active = 0;
             for (int i = 0; i < _vfxPool.Count; i++)
@@ -244,17 +332,79 @@ namespace Csm.CivisMetropolis.Mod.Visuals
                 float progress = 1f - (slot.RemainingSeconds / slot.TotalSeconds);
                 float scale = slot.IsSmoke
                     ? slot.BaseScale * (0.7f + (progress * 1.4f))
-                    : slot.BaseScale * (0.5f + Mathf.Sin(progress * Mathf.PI) * 1.1f);
+                    : slot.BaseScale * (0.45f + (Mathf.Sin(progress * Mathf.PI) * 1.25f));
                 slot.Root.transform.localScale = Vector3.one * scale;
+
                 if (slot.IsSmoke)
                 {
                     slot.Root.transform.position += Vector3.up * (deltaTime * 6f);
+                }
+                else
+                {
+                    // Explosion flash cools from bright yellow-orange to deep ember
+                    slot.Material.color = Color.Lerp(
+                        new Color(1.00f, 0.88f, 0.36f, 1f),
+                        new Color(0.92f, 0.24f, 0.08f, 1f),
+                        progress);
+                }
+
+                // Draw rising smoke ring around active explosion/smoke VFX via SGModDraw.Polyline
+                if (_vfxDraw != null)
+                {
+                    float ringRadius = slot.BaseScale * (0.65f + (progress * 1.9f));
+                    float ringY = slot.OriginPos.y + 3f + (progress * (slot.IsSmoke ? 28f : 18f));
+                    Vec3[] ringPts = BattlefieldVisualMath.GenerateSmokeRingPoints(
+                        new Vec3(slot.OriginPos.x, ringY, slot.OriginPos.z),
+                        ringRadius,
+                        segments: 12);
+                    Color ringCol = slot.IsSmoke
+                        ? new Color(0.32f, 0.32f, 0.35f, Math.Max(0.15f, 0.80f * (1f - progress)))
+                        : new Color(0.55f, 0.42f, 0.32f, Math.Max(0.15f, 0.85f * (1f - progress)));
+                    _vfxDraw.Polyline(ToUnityVectors(ringPts), ringCol, 2.6f, closed: true);
                 }
 
                 active++;
             }
 
             ActiveVfxCount = active;
+
+            int activeArcs = 0;
+            for (int i = 0; i < _arcPool.Count; i++)
+            {
+                PooledBallisticArcSlot arc = _arcPool[i];
+                if (!arc.Active)
+                {
+                    continue;
+                }
+
+                arc.RemainingSeconds -= deltaTime;
+                if (arc.RemainingSeconds <= 0f)
+                {
+                    arc.Active = false;
+                    continue;
+                }
+
+                float progress = 1f - (arc.RemainingSeconds / arc.TotalSeconds);
+                if (_vfxDraw != null)
+                {
+                    Vec3[] tracerPts = BattlefieldVisualMath.GenerateTracerTrailPoints(
+                        arc.Start,
+                        arc.End,
+                        headProgress01: progress,
+                        tailSpan01: 0.38f,
+                        segments: 6,
+                        apexMultiplier: arc.ApexMultiplier);
+                    _vfxDraw.Polyline(ToUnityVectors(tracerPts), arc.Color, 3.2f, closed: false);
+                }
+
+                activeArcs++;
+            }
+
+            ActiveBallisticArcCount = activeArcs;
+            if (_vfxDraw != null)
+            {
+                _vfxDraw.visible = active > 0 || activeArcs > 0;
+            }
         }
 
         /// <summary>
@@ -464,10 +614,21 @@ namespace Csm.CivisMetropolis.Mod.Visuals
                 }
 
                 PooledUnitSlot slot = _unitPool[poolIndex++];
+                UnitSilhouetteKind silhouette = BattlefieldVisualMath.ResolveSilhouette(
+                    unit.Class,
+                    unit.Domain,
+                    entry?.Category,
+                    entry?.RadarRadiusMeters ?? 0);
+                if (slot.CurrentSilhouette != silhouette)
+                {
+                    slot.MeshFilter.sharedMesh = ProceduralUnitMeshFactory.GetOrCreateMesh(silhouette);
+                    slot.CurrentSilhouette = silhouette;
+                }
+
                 slot.Active = true;
                 slot.Material.color = unitColor;
                 slot.Root.transform.position = pos + (Vector3.up * GetUnitHalfHeight(unit.Domain));
-                slot.Root.transform.localScale = GetUnitScale(unit.Class, unit.Domain);
+                slot.Root.transform.localScale = GetUnitScale(silhouette);
                 slot.Root.SetActive(true);
                 ActivePooledUnitMeshes++;
             }
@@ -476,7 +637,7 @@ namespace Csm.CivisMetropolis.Mod.Visuals
             if (overlays.ShowUnits && _tacticalDraw != null && world.Units.Count >= 2)
             {
                 int arcsDrawn = 0;
-                const int maxArcs = 24;
+                int maxArcs = Math.Min(24, MaxActiveVfx);
                 foreach (UnitGroupState a in world.Units.Values)
                 {
                     if (arcsDrawn >= maxArcs)
@@ -488,6 +649,15 @@ namespace Csm.CivisMetropolis.Mod.Visuals
                     {
                         continue;
                     }
+
+                    UnitTacticalState tacA = tactical.GetOrCreate(a.UnitId);
+                    roster.TryGetUnit(tacA.RosterId, out RosterUnitEntry? entryA);
+                    UnitSilhouetteKind silA = BattlefieldVisualMath.ResolveSilhouette(
+                        a.Class,
+                        a.Domain,
+                        entryA?.Category,
+                        entryA?.RadarRadiusMeters ?? 0);
+                    bool isSamArc = silA == UnitSilhouetteKind.SamLauncher;
 
                     foreach (UnitGroupState b in world.Units.Values)
                     {
@@ -508,7 +678,11 @@ namespace Csm.CivisMetropolis.Mod.Visuals
                             continue;
                         }
 
-                        DrawEngagementArc(posA, posB, new Color(1f, 0.34f, 0.18f, 0.9f));
+                        Color arcColor = isSamArc
+                            ? new Color(0.28f, 0.92f, 1.00f, 0.92f)
+                            : new Color(1.00f, 0.38f, 0.16f, 0.90f);
+                        DrawEngagementArc(posA, posB, arcColor, isSamArc ? 0.26f : 0.16f);
+                        TrySpawnBallisticArc(posA, posB, isSamArc, durationSeconds: 1.35f);
                         arcsDrawn++;
                         if (arcsDrawn >= maxArcs)
                         {
@@ -519,26 +693,30 @@ namespace Csm.CivisMetropolis.Mod.Visuals
             }
         }
 
-        private void DrawEngagementArc(Vector3 start, Vector3 end, Color color)
+        private void DrawEngagementArc(Vector3 start, Vector3 end, Color color, float apexMultiplier = 0.16f)
         {
             if (_tacticalDraw == null)
             {
                 return;
             }
 
-            const int segments = 8;
-            float dist = Vector3.Distance(start, end);
-            float apex = Mathf.Clamp(dist * 0.14f, 18f, 220f);
-            var pts = new Vector3[segments + 1];
-            for (int i = 0; i <= segments; i++)
+            Vec3[] pts = BattlefieldVisualMath.GenerateParabolicArcPoints(
+                new Vec3(start.x, start.y, start.z),
+                new Vec3(end.x, end.y, end.z),
+                segments: 10,
+                apexMultiplier: apexMultiplier);
+            _tacticalDraw.Polyline(ToUnityVectors(pts), color, 2.5f, closed: false);
+        }
+
+        private static Vector3[] ToUnityVectors(Vec3[] src)
+        {
+            var dst = new Vector3[src.Length];
+            for (int i = 0; i < src.Length; i++)
             {
-                float t = i / (float)segments;
-                Vector3 p = Vector3.Lerp(start, end, t);
-                p.y += Mathf.Sin(t * Mathf.PI) * apex + 4f;
-                pts[i] = p;
+                dst[i] = new Vector3(src[i].X, src[i].Y, src[i].Z);
             }
 
-            _tacticalDraw.Polyline(pts, color, 2.5f, closed: false);
+            return dst;
         }
 
         private static Vector3 ResolveSiteWorldPos(BaseSiteState site, TileGrid grid)
@@ -588,23 +766,15 @@ namespace Csm.CivisMetropolis.Mod.Visuals
             return domain == Domain.Air ? 2.5f : 3.2f;
         }
 
-        private static Vector3 GetUnitScale(UnitClass unitClass, Domain domain)
+        private static Vector3 GetUnitScale(UnitSilhouetteKind silhouette)
         {
-            if (domain == Domain.Air)
+            switch (silhouette)
             {
-                return new Vector3(11f, 3f, 14f);
-            }
-
-            if (domain == Domain.Sea)
-            {
-                return new Vector3(10f, 5f, 24f);
-            }
-
-            switch (unitClass)
-            {
-                case UnitClass.Armor: return new Vector3(7.5f, 4.5f, 11.5f);
-                case UnitClass.Artillery: return new Vector3(6.5f, 5.2f, 12.5f);
-                default: return new Vector3(6.0f, 4.0f, 8.5f);
+                case UnitSilhouetteKind.Tank: return new Vector3(8.5f, 5.2f, 12.5f);
+                case UnitSilhouetteKind.SamLauncher: return new Vector3(7.5f, 7.2f, 14.0f);
+                case UnitSilhouetteKind.AircraftDrone: return new Vector3(14.0f, 4.0f, 16.0f);
+                case UnitSilhouetteKind.NavalCraft: return new Vector3(12.0f, 7.0f, 26.0f);
+                default: return new Vector3(7.0f, 5.0f, 10.0f);
             }
         }
 
@@ -673,6 +843,12 @@ namespace Csm.CivisMetropolis.Mod.Visuals
                 _tacticalDraw = null;
             }
 
+            if (_vfxDraw != null)
+            {
+                _vfxDraw.Dispose();
+                _vfxDraw = null;
+            }
+
             if (_poolRoot != null)
             {
                 UnityEngine.Object.Destroy(_poolRoot);
@@ -690,8 +866,11 @@ namespace Csm.CivisMetropolis.Mod.Visuals
             _ownedMaterials.Clear();
             _unitPool.Clear();
             _vfxPool.Clear();
+            _arcPool.Clear();
+            ProceduralUnitMeshFactory.DisposeCachedMeshes();
             ActivePooledUnitMeshes = 0;
             ActiveVfxCount = 0;
+            ActiveBallisticArcCount = 0;
         }
     }
 }
