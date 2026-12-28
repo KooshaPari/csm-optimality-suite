@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using Csm.Optimality.Core.Eras;
+using Csm.Optimality.Core.Persistence;
 
 namespace Csm.Optimality.Core.LivingBlocks
 {
@@ -312,4 +314,80 @@ namespace Csm.Optimality.Core.LivingBlocks
                 blockingReason: blockingReason);
         }
     }
+    /// <summary>City-owned lot history. UI reads never advance simulation time.</summary>
+    public sealed class PersistentNeighborhoodMaturity
+    {
+        public sealed class LotProgress
+        {
+            public int Tier { get; internal set; } = 1;
+            public int StabilityMonths { get; internal set; }
+            public int LastMonth { get; internal set; } = -1;
+        }
+        private readonly Dictionary<int, LotProgress> _lots = new Dictionary<int, LotProgress>();
+        public LotProgress Get(int lotId)
+        {
+            if (!_lots.TryGetValue(lotId, out var progress))
+                _lots[lotId] = progress = new LotProgress();
+            return progress;
+        }
+        public void Clear() => _lots.Clear();
+        public void RetainLots(ISet<int> liveIds)
+        {
+            var removed = new List<int>();
+            foreach (int id in _lots.Keys) if (!liveIds.Contains(id)) removed.Add(id);
+            foreach (int id in removed) _lots.Remove(id);
+        }
+        public LotProgress Tick(int lotId, int month, MaturityInput conditions, EraProgressionSnapshot era)
+        {
+            var progress = Get(lotId);
+            progress.Tier = era.CapDistrictMaturityTier(progress.Tier);
+            if (month <= progress.LastMonth) return progress;
+            bool consecutive = progress.LastMonth < 0 || month == progress.LastMonth + 1;
+            progress.LastMonth = month;
+            var qualifying = NeighborhoodMaturityEngine.Evaluate(new MaturityInput(
+                progress.Tier, conditions.LandValueBp, conditions.BaseAmenities,
+                conditions.InstalledExtensionEffects, int.MaxValue));
+            if (!qualifying.CanTierUp || !consecutive) progress.StabilityMonths = 0;
+            if (qualifying.CanTierUp)
+                progress.StabilityMonths = Math.Min(1200, progress.StabilityMonths + 1);
+            var evaluated = NeighborhoodMaturityEngine.Evaluate(new MaturityInput(
+                progress.Tier, conditions.LandValueBp, conditions.BaseAmenities,
+                conditions.InstalledExtensionEffects, progress.StabilityMonths));
+            int next = era.CapDistrictMaturityTier(evaluated.RecommendedTier);
+            if (next != progress.Tier) progress.StabilityMonths = 0;
+            progress.Tier = next;
+            return progress;
+        }
+        public void SaveToBlock(KeyedSaveBlock block)
+        {
+            foreach (var pair in _lots)
+            {
+                string prefix = "maturity.lot." + pair.Key + ".";
+                block.SetInt32(prefix + "tier", pair.Value.Tier);
+                block.SetInt32(prefix + "stable", pair.Value.StabilityMonths);
+                block.SetInt32(prefix + "month", pair.Value.LastMonth);
+            }
+        }
+        public void LoadFromBlock(KeyedSaveBlock block, EraProgressionSnapshot era)
+        {
+            Clear();
+            const string prefix = "maturity.lot.";
+            const string suffix = ".tier";
+            foreach (var entry in block.Entries)
+            {
+                string key = entry.Key;
+                if (!key.StartsWith(prefix, StringComparison.Ordinal) || !key.EndsWith(suffix, StringComparison.Ordinal)) continue;
+                string idText = key.Substring(prefix.Length, key.Length - prefix.Length - suffix.Length);
+                if (!int.TryParse(idText, out int id) || id < 0 || !block.TryGetInt32(key, out int tier)) continue;
+                string stem = prefix + idText + ".";
+                block.TryGetInt32(stem + "stable", out int stable);
+                int month = block.TryGetInt32(stem + "month", out int savedMonth) ? savedMonth : -1;
+                var progress = Get(id);
+                progress.Tier = era.CapDistrictMaturityTier(tier);
+                progress.StabilityMonths = Math.Clamp(stable, 0, 1200);
+                progress.LastMonth = Math.Max(-1, month);
+            }
+        }
+    }
+
 }

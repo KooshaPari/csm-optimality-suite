@@ -191,6 +191,8 @@ namespace Csm.LogisticsMobility.Mod
         /// </summary>
         public override void OnSceneUnloading()
         {
+            CrossModBus.ClearCityEraProgression();
+            _eraSettingsApplied = false;
             NativeOverlaysRegistrar.ClearScores();
             NativeOverlaysRegistrar.ResetButtonRegistration();
             CrossModBus.ClearCityEraLogistics();
@@ -508,6 +510,7 @@ namespace Csm.LogisticsMobility.Mod
         {
             try
             {
+                CrossModBus.SaveCityEra(folder);
                 Directory.CreateDirectory(folder);
                 File.WriteAllText(Path.Combine(folder, OutsideSaveFile), KeyedSaveCodec.EncodeBase64(Outside.SaveToBlock()));
                 File.WriteAllText(Path.Combine(folder, GateSaveFile), KeyedSaveCodec.EncodeBase64(Gate.SaveToBlock()));
@@ -522,6 +525,7 @@ namespace Csm.LogisticsMobility.Mod
         {
             try
             {
+                if (CrossModBus.LoadCityEra(folder)) _eraSettingsApplied = true;
                 string outsidePath = Path.Combine(folder, OutsideSaveFile);
                 if (File.Exists(outsidePath))
                 {

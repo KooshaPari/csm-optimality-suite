@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using Csm.Optimality.Core.CivicPulse;
 using Csm.Optimality.Core.CrossDlc;
 using Csm.Optimality.Core.Eras;
+using Csm.Optimality.Core.Persistence;
 using Csm.Optimality.Core.Statecraft;
 namespace Csm.Optimality.Shared
 {
@@ -210,13 +211,49 @@ namespace Csm.Optimality.Shared
     public static class CrossModBus
     {
         private static readonly object Gate = new object();
+        private static long _eraRevision;
+        public static long EraRevision { get { lock (Gate) { return _eraRevision; } } }
+
+        public static KeyedSaveBlock SaveEraProgression()
+        {
+            lock (Gate)
+            {
+                var block = new KeyedSaveBlock();
+                block.SetInt32("EraMode", (int)_latestEraProgression.Mode);
+                block.SetInt32("ActiveEra", (int)_latestEraProgression.ActiveEra);
+                block.SetInt32("SettlementLevel", (int)_latestEraProgression.SettlementLevel);
+                return block;
+            }
+        }
+
+        public static bool RestoreEraProgression(KeyedSaveBlock block)
+        {
+            if (!block.TryGetInt32("EraMode", out int mode) ||
+                !block.TryGetInt32("ActiveEra", out int era) ||
+                !block.TryGetInt32("SettlementLevel", out int level) ||
+                !Enum.IsDefined(typeof(EraProgressionMode), mode) ||
+                !Enum.IsDefined(typeof(EraId), era) ||
+                !Enum.IsDefined(typeof(SettlementLevel), level)) return false;
+            PublishEraProgression(new EraProgressionSnapshot((EraProgressionMode)mode, (EraId)era, (SettlementLevel)level));
+            return true;
+        }
+
+        public static void SaveCityEra(string folder) =>
+            ModSaveStore.WriteSaveBlockAtomic(folder, "city-era.csmopt", SaveEraProgression());
+
+        public static bool LoadCityEra(string folder)
+        {
+            var block = ModSaveStore.ReadSaveBlockOrNull(folder, "city-era.csmopt", SaveReadMode.LenientProduction);
+            return block != null && RestoreEraProgression(block);
+        }
+
         private static EraProgressionSnapshot _latestEraProgression = EraProgressionSnapshot.LegacyUnlocked;
 
         /// <summary>Publishes all era-dependent gates atomically, without coupling DLC lifetimes.</summary>
         public static void PublishEraProgression(EraProgressionSnapshot snapshot)
         {
             if (snapshot == null) throw new ArgumentNullException(nameof(snapshot));
-            lock (Gate) { _latestEraProgression = snapshot; }
+            lock (Gate) { _latestEraProgression = snapshot; _eraRevision++; }
         }
 
         public static EraProgressionSnapshot GetEraProgressionSnapshot()
@@ -232,13 +269,14 @@ namespace Csm.Optimality.Shared
             {
                 _latestEraProgression = _latestEraProgression.Advance(
                     population, maturityTier, unlockedIndustriesCount);
+                _eraRevision++;
                 return _latestEraProgression;
             }
         }
 
         public static void ClearCityEraProgression()
         {
-            lock (Gate) { _latestEraProgression = EraProgressionSnapshot.LegacyUnlocked; }
+            lock (Gate) { _latestEraProgression = EraProgressionSnapshot.LegacyUnlocked; _eraRevision++; }
         }
 
         private static bool _statecraftLoaded;

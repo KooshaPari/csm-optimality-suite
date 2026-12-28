@@ -27,6 +27,7 @@ namespace Csm.Optimality.Shared
                 if (text != null) text.text = Describe();
             }
             indicator = NativeBottomBarKit.AddClonedButton(parent, "EraIndicator", Describe(), 280f, Refresh, log);
+            if (indicator != null) indicator.AddComponent<EraIndicatorRevisionSync>();
             NativeBottomBarKit.AddClonedButton(parent, "EraAdvance", "Era: Advance", 150f, () =>
             {
                 int population = CityMacroCollector.Collect().Macro.Population;
@@ -65,6 +66,22 @@ namespace Csm.Optimality.Shared
             var feedback = anchor.GetComponent<EraGateTooltip>();
             if (feedback == null) feedback = anchor.AddComponent<EraGateTooltip>();
             feedback.Show(message);
+        }
+    }
+
+    public sealed class EraIndicatorRevisionSync : MonoBehaviour
+    {
+        private long _seenRevision = -1;
+        private void OnEnable() { Refresh(); }
+        private void Update() { Refresh(); }
+        private void Refresh()
+        {
+            long revision = CrossModBus.EraRevision;
+            if (_seenRevision == revision) return;
+            var text = GetComponentInChildren<TextMeshProUGUI>(true);
+            if (text == null) return;
+            text.text = EraProgressionControls.Describe();
+            _seenRevision = revision;
         }
     }
 

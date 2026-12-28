@@ -231,6 +231,7 @@ namespace Csm.StatecraftPulse.Mod
         {
             try
             {
+                CrossModBus.SaveCityEra(folder);
                 KeyedSaveBlock block = Engine.SaveToBlock();
                 ModSaveStore.WriteSaveBlockAtomic(folder, SaveFileName, block);
             }
@@ -244,6 +245,7 @@ namespace Csm.StatecraftPulse.Mod
         {
             try
             {
+                CrossModBus.LoadCityEra(folder);
                 KeyedSaveBlock? block = ModSaveStore.ReadSaveBlockOrNull(folder, SaveFileName, SaveReadMode.LenientProduction);
                 if (block != null)
                 {
@@ -262,6 +264,7 @@ namespace Csm.StatecraftPulse.Mod
 
         public override void OnSceneUnloading()
         {
+            CrossModBus.ClearCityEraProgression();
             Visuals.ClearAll();
             StatecraftOverlayRegistrar.ClearAllScoresAndScene();
             StatecraftOverlayRegistrar.DisposeTextures();

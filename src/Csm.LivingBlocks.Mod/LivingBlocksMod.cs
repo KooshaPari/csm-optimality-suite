@@ -97,6 +97,7 @@ namespace Csm.LivingBlocks.Mod
         private LivingBlocksSceneRunner? _runner;
         private Texture2D? _generatedIconTexture;
         private bool _eventsSubscribed;
+        private readonly PersistentNeighborhoodMaturity _maturity = new PersistentNeighborhoodMaturity();
         private ulong _subdivisionCounter = 1UL;
 
         public int DraftVertexCount => _draftPolygon.Count;
@@ -134,6 +135,7 @@ namespace Csm.LivingBlocks.Mod
         public override void OnSceneReady()
         {
             State = new PlacemakerState();
+            _maturity.Clear();
             LatestSubdivisionPreview = null;
             LatestStampPreview = null;
             _draftPolygon.Clear();
@@ -255,10 +257,12 @@ namespace Csm.LivingBlocks.Mod
         {
             try
             {
+                if (CrossModBus.LoadCityEra(folder)) _eraSettingsApplied = true;
                 KeyedSaveBlock? block = ModSaveStore.ReadSaveBlockOrNull(folder, SaveFileName, SaveReadMode.LenientProduction);
                 if (block != null)
                 {
                     State.LoadFromBlock(block, SaveReadMode.LenientProduction);
+                    _maturity.LoadFromBlock(block, CrossModBus.GetEraProgressionSnapshot());
                     if (State.SavedTemplates.Count > 0 && string.IsNullOrEmpty(SelectedTemplateId))
                     {
                         SelectedTemplateId = State.SavedTemplates[0].Id;
@@ -289,7 +293,9 @@ namespace Csm.LivingBlocks.Mod
         {
             try
             {
+                CrossModBus.SaveCityEra(folder);
                 KeyedSaveBlock block = State.SaveToBlock();
+                _maturity.SaveToBlock(block);
                 ModSaveStore.WriteSaveBlockAtomic(folder, SaveFileName, block);
             }
             catch (Exception ex)
@@ -300,6 +306,9 @@ namespace Csm.LivingBlocks.Mod
 
         public override void OnSceneUnloading()
         {
+            CrossModBus.ClearCityEraProgression();
+            _eraSettingsApplied = false;
+            _maturity.Clear();
             CrossModBus.ClearCityLivingBlocks();
             CrossModBus.ClearCityStatecraftGovernance();
             LatestGovernanceImpact = default;
@@ -923,7 +932,7 @@ namespace Csm.LivingBlocks.Mod
 
                 MaturityEvaluationResult eval = EvaluateReadOnlyMaturity(lu);
                 count++;
-                tierSum += CrossModBus.GetEraProgressionSnapshot().CapDistrictMaturityTier(eval.RecommendedTier);
+                tierSum += CrossModBus.GetEraProgressionSnapshot().CapDistrictMaturityTier(eval.CurrentTier);
                 EraProgressionControls.ObservedMaturityTier = (int)Math.Max(1L, tierSum / count);
                 compSum += eval.CompositeDesirabilityBp;
                 catSums[0] += eval.EffectiveAmenities.DailyNeedsBp;
@@ -1256,6 +1265,14 @@ namespace Csm.LivingBlocks.Mod
             {
                 ExtendedCityTelemetry telemetry = CityMacroCollector.Collect();
                 State.LastMonthIndex = telemetry.TotalMonths;
+                var liveIds = new HashSet<int>();
+                foreach (var lot in LotManager.lots ?? Array.Empty<LotUnit>())
+                {
+                    if (lot?.data == null || !IsBuiltOrUpgradingLot(lot)) continue;
+                    liveIds.Add(lot.data.lotIndex);
+                    EvaluateReadOnlyMaturity(lot, true);
+                }
+                _maturity.RetainLots(liveIds);
                 RefreshDistrictMaturitySummary(_draftPolygon);
                 RefreshDistrictStyleOverlay();
                 _ui?.RefreshIfOpen();
@@ -1714,7 +1731,7 @@ namespace Csm.LivingBlocks.Mod
             return dict;
         }
 
-        private static MaturityEvaluationResult EvaluateReadOnlyMaturity(LotUnit lu)
+        private MaturityEvaluationResult EvaluateReadOnlyMaturity(LotUnit lu, bool monthlyTick = false)
         {
             LotRealtime rt = lu.realtime;
             int dailyNeedsBp = ScoreToBp((rt.retailNearby * 0.7f) + (rt.livingSpace * 0.3f));
@@ -1723,13 +1740,19 @@ namespace Csm.LivingBlocks.Mod
             int cultureBp = ScoreToBp((rt.parksNature * 0.55f) + (rt.landscaping * 0.45f));
             int envBp = ScoreToBp((rt.environment * 0.5f) + (rt.airQuality * 0.25f) + (rt.quietness * 0.25f));
 
+            var era = CrossModBus.GetEraProgressionSnapshot();
+            var progress = _maturity.Get(lu.data.lotIndex);
             var input = new MaturityInput(
-                currentTier: 1,
+                currentTier: era.CapDistrictMaturityTier(progress.Tier),
                 landValueBp: ScoreToBp(rt.landValue),
                 baseAmenities: new AmenityScoresBp(dailyNeedsBp, mobilityBp, civicHealthBp, cultureBp, envBp),
                 installedExtensionEffects: ExtensionEffects.Zero,
-                stabilityMonths: 6);
-            return NeighborhoodMaturityEngine.Evaluate(input);
+                stabilityMonths: progress.StabilityMonths);
+            if (monthlyTick)
+                _maturity.Tick(lu.data.lotIndex, State.LastMonthIndex, input, era);
+            return NeighborhoodMaturityEngine.Evaluate(new MaturityInput(
+                era.CapDistrictMaturityTier(progress.Tier), input.LandValueBp, input.BaseAmenities,
+                input.InstalledExtensionEffects, progress.StabilityMonths));
         }
 
         private static bool TryMapEstateCode(EstateType estate, out ParcelEstateCode code)
