@@ -46,7 +46,7 @@ namespace Csm.LogisticsMobility.Mod.NativeUI
         /// <summary>Transport parent for 17..21, utility parent for 22..26.</summary>
         public static string ParentFieldFor(int slot) => slot <= 21 ? "transportParent" : "utilityParent";
 
-        public bool TryRegister(Action<string> log)
+        public bool TryRegister(Action<string> log, NativeServiceRegistrar services)
         {
             LastRegisteredCount = 0;
             Type? toolType = AccessTools.TypeByName("ToolManager");
@@ -62,9 +62,6 @@ namespace Csm.LogisticsMobility.Mod.NativeUI
                 log("[BuildBar] ToolManager._ is null; build bar skipped.");
                 return false;
             }
-
-            Type? designerType = AccessTools.TypeByName("LotDesigner");
-            object? designer = designerType == null ? null : AccessTools.Field(designerType, "_")?.GetValue(null);
 
             for (int slot = FirstSlot; slot <= LastSlot; slot++)
             {
@@ -87,7 +84,7 @@ namespace Csm.LogisticsMobility.Mod.NativeUI
                 clone.gameObject.SetActive(true);
                 clone.onClick.RemoveAllListeners();
                 int captured = slot;
-                clone.onClick.AddListener(() => OnSlotClicked(tool, designer, clone.gameObject, captured, log));
+                clone.onClick.AddListener(() => OnSlotClicked(services, clone.gameObject, captured, log));
                 LastRegisteredCount++;
             }
 
@@ -109,28 +106,14 @@ namespace Csm.LogisticsMobility.Mod.NativeUI
             return !mode.HasValue || CrossModBus.GetEraProgressionSnapshot().IsOutsideModeAllowed(mode.Value);
         }
 
-        private static void OnSlotClicked(object tool, object? designer, GameObject button, int slot, Action<string> log)
+        private static void OnSlotClicked(NativeServiceRegistrar services, GameObject button, int slot, Action<string> log)
         {
             if (!IsSlotAllowed(slot))
             {
                 EraProgressionControls.ShowFeedback(button, "Locked outside connection. " + EraProgressionControls.Describe(), log);
                 return;
             }
-            try
-            {
-                if (designer != null)
-                {
-                    AccessTools.Method(designer.GetType(), "ApplyServicePreset", new[] { typeof(GameObject) })
-                        ?.Invoke(designer, new object[] { button });
-                }
-
-                AccessTools.Method(tool.GetType(), "SwitchTool", new[] { typeof(string) })
-                    ?.Invoke(tool, new object[] { "Depot" });
-            }
-            catch (Exception ex)
-            {
-                log($"[BuildBar] slot {slot} click failed: {ex.Message}");
-            }
+            services.TryActivatePlacement(slot, log);
         }
 
         private static GameObject? ResolveParent(object tool, string fieldName)

@@ -128,6 +128,65 @@ namespace Csm.LogisticsMobility.Mod.NativeUI
         /// <summary>lot.data.lotIndex to custom slot. Replaces serviceSubTo for custom slots.</summary>
         public Dictionary<int, int> CustomLotSlots { get; } = new Dictionary<int, int>();
 
+        public ServicePlacementRoute PlacementRouteFor(int logicalSlot) =>
+            ServicePlacementRoute.Resolve(logicalSlot, PhysicalSlotFor(logicalSlot), _loadedPropIds, _eraHintsLoaded);
+
+        public string PlacementStatus
+        {
+            get
+            {
+                int props = 0;
+                for (int slot = FirstSlot; slot <= LastSlot; slot++)
+                    if (PlacementRouteFor(slot).Tool == "Props") props++;
+                return $"{RegisteredData}/10 service lots, {props}/10 verified Props fallbacks, {10 - RegisteredData - props}/10 unavailable. Props are decorative, not simulated service lots.";
+            }
+        }
+
+        public bool TryActivatePlacement(int logicalSlot, Action<string> log)
+        {
+            ServicePlacementRoute route = PlacementRouteFor(logicalSlot);
+            string status;
+            bool activated = false;
+            try
+            {
+                if (ToolManager._ == null || LotTool._ == null || (route.Tool == "Depot" && LotDesigner._ == null))
+                    throw new InvalidOperationException("Native placement tools are not ready");
+                activated = route.TryActivate(
+                    id =>
+                    {
+                        string candidate = id;
+                        int index = SGModManager.ResolveProp(ref candidate, -1);
+                        return string.Equals(candidate, id, StringComparison.Ordinal) ? index : -1;
+                    },
+                    tool => ToolManager._.SwitchTool(tool),
+                    index =>
+                    {
+                        ToolManager._.propTool.enabled = true;
+                        ToolManager._.propTool.SelectNewPropType(index);
+                    },
+                    physical =>
+                    {
+                        // ApplyServicePreset parses the button name as an enum, not a preset name.
+                        var button = new UnityEngine.GameObject(physical.ToString());
+                        try { LotDesigner._.ApplyServicePreset(button); }
+                        finally { UnityEngine.Object.Destroy(button); }
+                    });
+                status = activated
+                    ? (route.Tool == "Props"
+                        ? $"Service {logicalSlot}: Props fallback selected {route.PropId}. Decorative prop only, not a simulated service lot."
+                        : $"Service {logicalSlot}: Depot selected physical service {route.PhysicalSlot}.")
+                    : $"Service {logicalSlot}: unavailable. No free service slot and matching verified loaded prop could not be selected. Enable the matching DLC 1 pack.";
+            }
+            catch (Exception ex)
+            {
+                status = $"Service {logicalSlot}: placement unavailable ({ex.GetType().Name}: {ex.Message}).";
+            }
+            log("[ServicePlacement] " + status);
+            if (LotTool._ != null && LotTool._.constructionCostToolTip != null)
+                LotTool._.constructionCostToolTip.ShowMessage(status, !activated, string.Empty);
+            return activated;
+        }
+
         public int RegisteredData { get; private set; }
         public int RegisteredPresets { get; private set; }
         public int BoundCustomPrefabs { get; private set; }
@@ -156,6 +215,7 @@ namespace Csm.LogisticsMobility.Mod.NativeUI
             IReadOnlyCollection<string>? loadedPropIds,
             bool eraHintsLoaded)
         {
+            _logicalToPhysical.Clear();
             RegisteredData = 0;
             RegisteredPresets = 0;
             BoundCustomPrefabs = 0;
@@ -166,6 +226,7 @@ namespace Csm.LogisticsMobility.Mod.NativeUI
             bool dataOk = RegisterServiceTypeData(log);
             bool presetOk = RegisterPresets(log);
             BindCustomPrefabs(log);
+            log("[ServicePlacement] " + PlacementStatus);
             return dataOk || presetOk;
         }
 
@@ -375,7 +436,7 @@ namespace Csm.LogisticsMobility.Mod.NativeUI
                 int physical = PhysicalSlotFor(slot);
                 if (physical < 0 || physical >= data.Length)
                 {
-                    log($"[Service] no free physical slot for logical service {slot}; skipped.");
+                    log($"[Service] logical service {slot}: no free ServiceType slot; native Props fallback will select its verified loaded prop (decorative only).");
                     continue;
                 }
 

@@ -113,7 +113,7 @@ namespace Csm.LogisticsMobility.Mod
                 // disabled or missing packs yield an empty set and clean vanilla fallback.
                 NativeServiceRegistrar.TryCollectLoadedPropIds(Log, out var loadedPropIds, out bool eraHintsLoaded);
                 Services.TryRegister(Log, loadedPropIds, eraHintsLoaded);
-                BuildBar.TryRegister(Log);
+                BuildBar.TryRegister(Log, Services);
                 TryInstallNativeLogisticsBar();
             }
             NativeOverlaysRegistrar.TryRegisterOverlayButton(Log);
@@ -170,18 +170,7 @@ namespace Csm.LogisticsMobility.Mod
                     EraProgressionControls.ShowFeedback(Instance._nativeLogisticsSubBar, "Locked outside connection. " + EraProgressionControls.Describe(), log);
                 return;
             }
-            try
-            {
-                Type? toolType = AccessTools.TypeByName("ToolManager");
-                object? tool = toolType == null ? null : AccessTools.Field(toolType, "_")?.GetValue(null);
-                if (tool == null) return;
-                AccessTools.Method(tool.GetType(), "SwitchTool", new[] { typeof(string) })
-                    ?.Invoke(tool, new object[] { "Depot" });
-            }
-            catch (Exception ex)
-            {
-                log($"[LogisticsNativeBar] service {slot} switch failed: {ex.Message}");
-            }
+            Instance?.Services.TryActivatePlacement(slot, log);
         }
 
         /// <summary>
@@ -220,6 +209,7 @@ namespace Csm.LogisticsMobility.Mod
             }
 
             ui.AddHeader("Construction & Build Bar");
+            ui.AddText(Services.PlacementStatus);
             ui.AddToggle(
                 "Enable Non-Monetary Construction Material Gate (Lumber / Concrete / Steel / Prefabs)",
                 Settings.EnableNonMonetaryConstructionGate,

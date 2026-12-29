@@ -61,3 +61,23 @@ This document records the foundational engineering decisions for the CSM Optimal
 - Release verification exposed an existing BudgetUI API mismatch: the installed
   game has `debt`, not `debtToGdp` (verified with ilspycmd). Retarget the existing
   credit-rating/Gini annotation to the real debt text field to restore compilation.
+
+## 2026-12-29: DLC 1 partial ServiceType capacity
+
+The live 93-Workshop-mod log exposes only six safe LEI slots. Keep collision
+reservations intact. Both DLC 1 native button surfaces now share one placement
+router: assigned services select their physical ServiceType then Depot, while
+unslotted logical services select only the exact verified loaded Pack F/A or era
+prop through the native Props tool. Missing props report unavailable without
+switching tools. Props fallback is decorative and does not register a service
+lot or confer service simulation effects. Settings, registration logs, and the
+native construction tooltip state this limitation explicitly.
+
+Decompiled local game APIs confirm ApplyServicePreset parses the button name as
+a ServiceType enum (not a named preset), ResolveProp(ref string, int) supplies
+the runtime prop index, and PropTool.SelectNewPropType(int) is the native
+selection path. This also corrects old logical None17-style preset selections
+and the bottom-bar action that previously switched to Depot without selecting
+a service. The supplied log shows no DLC 2/3 warnings or NREs. Mono dynamic-DLL
+fallback chatter and the unowned Unity GraphicsBuffer disposal message are not
+attributed to these DLCs and are not grounds for speculative patches.
