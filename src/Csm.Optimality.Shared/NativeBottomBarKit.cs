@@ -111,31 +111,36 @@ namespace Csm.Optimality.Shared
                 GameObject go = UnityEngine.Object.Instantiate(template.gameObject, bottomR.transform);
                 go.name = "CsmTool_" + toolId;
 
-                Image? icon = go.GetComponentInChildren<Image>(true);
-                if (icon != null) icon.sprite = iconSprite;
+                Button? btn = go.GetComponent<Button>();
+                foreach (Image icon in go.GetComponentsInChildren<Image>(true))
+                {
+                    if (icon.gameObject != go && icon != btn?.targetGraphic && iconSprite != null)
+                    { icon.sprite = iconSprite; break; }
+                }
+                go.SetActive(true);
 
                 TextMeshProUGUI? tmp = go.GetComponentInChildren<TextMeshProUGUI>(true);
                 if (tmp != null) tmp.text = label;
 
                 RectTransform? rect = go.GetComponent<RectTransform>();
-                if (rect != null)
+                if (rect != null && bottomR.GetComponent<LayoutGroup>() == null)
                 {
                     float minX = float.MaxValue;
                     float maxX = float.MinValue;
                     foreach (RectTransform child in bottomR.transform)
                     {
-                        if (child == rect) continue;
+                        if (child == rect || child.name.StartsWith("CsmTool_", StringComparison.Ordinal)) continue;
                         minX = Mathf.Min(minX, child.anchoredPosition.x - child.rect.width * 0.5f);
                         maxX = Mathf.Max(maxX, child.anchoredPosition.x + child.rect.width * 0.5f);
                     }
-                    float stride = minX == float.MaxValue ? 104f : Mathf.Max(104f, (maxX - minX) / 4f);
+                    float stride = Mathf.Max(104f, rect.rect.width + 8f);
                     if (minX == float.MaxValue) minX = 0f;
                     rect.anchoredPosition = new Vector2(minX - (slot + 1) * stride, rect.anchoredPosition.y);
                 }
 
-                Button? btn = go.GetComponent<Button>();
                 if (btn != null)
                 {
+                    RegisterSpriteButton(manager, btn, template, toolId);
                     btn.onClick.RemoveAllListeners();
                     string captured = toolId;
                     btn.onClick.AddListener(() => Call(manager, "SwitchTool", captured));
@@ -148,17 +153,46 @@ namespace Csm.Optimality.Shared
             catch (Exception ex) { Log(log, "InstallBottomBarButton failed: " + ex.Message); return false; }
         }
 
+        private static void RegisterSpriteButton(object manager, Button button, Button template, string toolId)
+        {
+            object? group = Field(manager, "toolsSpriteGroup");
+            Array? old = Field(group, "buttons") as Array;
+            Type? entryType = old?.GetType().GetElementType()
+                ?? (group == null ? null : AccessTools.Field(group.GetType(), "buttons")?.FieldType.GetElementType());
+            if (group == null || entryType == null) throw new InvalidOperationException("toolsSpriteGroup.buttons unavailable");
+            object entry = Activator.CreateInstance(entryType)!;
+            object? source = null;
+            if (old != null)
+                foreach (object candidate in old)
+                    if (ReferenceEquals(Field(candidate, "button"), template)) { source = candidate; break; }
+            SetField(entry, "buttonID", toolId);
+            SetField(entry, "button", button);
+            SetField(entry, "activeSprite", Field(source, "activeSprite") ?? template.image?.sprite);
+            SetField(entry, "inactiveSprite", Field(source, "inactiveSprite") ?? template.image?.sprite);
+            Array updated = Array.CreateInstance(entryType, (old?.Length ?? 0) + 1);
+            if (old != null) Array.Copy(old, updated, old.Length);
+            updated.SetValue(entry, updated.Length - 1);
+            if (!SetField(group, "buttons", updated)) throw new InvalidOperationException("Cannot register tool sprite button");
+        }
+
         /// <summary>Creates an empty vertical sub-bar parented to the native bottom-right area.</summary>
         public static GameObject? CreateSubBar(string name, Action<string>? log)
         {
             try
             {
                 object? manager = Singleton(TypeByName(ref _toolManagerType, "ToolManager"));
-                RectTransform? parent = manager == null ? null : Field(manager, "bottomRight") as RectTransform;
-                GameObject go = new GameObject(name, typeof(RectTransform), typeof(VerticalLayoutGroup));
-                go.transform.SetParent(parent != null ? parent.transform : null, false);
+                object? area = Field(manager, "bottomRight");
+                GameObject? parent = area as GameObject ?? (area as Component)?.gameObject;
+                if (parent == null) { Log(log, "bottomRight unavailable"); return null; }
+                GameObject go = new GameObject(name, typeof(RectTransform), typeof(VerticalLayoutGroup), typeof(ContentSizeFitter), typeof(Image));
+                go.transform.SetParent(parent.transform, false);
                 RectTransform rect = go.GetComponent<RectTransform>();
                 rect.anchoredPosition = Vector2.zero;
+                ContentSizeFitter fitter = go.GetComponent<ContentSizeFitter>();
+                fitter.horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
+                fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+                go.GetComponent<Image>().color = new Color(0.08f, 0.08f, 0.08f, 0.95f);
+                go.SetActive(false);
                 Log(log, "created sub-bar " + name);
                 return go;
             }
@@ -214,7 +248,11 @@ namespace Csm.Optimality.Shared
             {
                 foreach (KeyValuePair<string, GameObject> kv in _subBars)
                     if (kv.Value != null)
-                        kv.Value.SetActive(string.Equals(kv.Key, buttonClicked, StringComparison.Ordinal));
+                    {
+                        bool selected = string.Equals(kv.Key, buttonClicked, StringComparison.Ordinal);
+                        if (selected) Call(Singleton(TypeByName(ref _toolManagerType, "ToolManager")), "OpenBottomRight", true);
+                        kv.Value.SetActive(selected);
+                    }
             }
             catch { /* ignore */ }
         }

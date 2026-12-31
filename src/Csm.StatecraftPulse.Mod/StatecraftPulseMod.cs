@@ -195,7 +195,7 @@ namespace Csm.StatecraftPulse.Mod
                 if (_nativeCivicSubBar != null) return;
                 Action<string> log = msg => Log(msg);
                 bool installed = NativeBottomBarKit.InstallBottomBarButton(
-                    CivicToolId, null!, "Statecraft Civic", log);
+                    CivicToolId, null!, "Statecraft Civic", log, slot: 1);
                 if (!installed)
                 {
                     log("[StatecraftNativeBar] native bottom-bar unavailable; IMGUI diagnostics fallback stays active.");

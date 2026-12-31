@@ -107,10 +107,13 @@ namespace Csm.StatecraftPulse.Mod
                     {
                         rect!.GetWorldCorners(corners);
                         Camera? camera = canvas!.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera;
-                        visible = corners.All(c => { var p = RectTransformUtility.WorldToScreenPoint(camera, c); return p.x >= 0 && p.y >= 0 && p.x <= Screen.width && p.y <= Screen.height; });
+                        var first = RectTransformUtility.WorldToScreenPoint(camera, corners[0]);
+                        var last = RectTransformUtility.WorldToScreenPoint(camera, corners[2]);
+                        visible = rect.rect.width > 0f && rect.rect.height > 0f && last.x > first.x && last.y > first.y && corners.All(c => { var p = RectTransformUtility.WorldToScreenPoint(camera, c); return p.x >= 0 && p.y >= 0 && p.x <= Screen.width && p.y <= Screen.height; });
                     }
                 }
                 CheckThat("bottom-button-" + ids[i], visible);
+                CheckThat("subbar-canvas-" + ids[i], Find(bars[i])?.GetComponentInParent<Canvas>() != null);
                 ToolManager._.SwitchTool(ids[i]);
                 CheckThat("exclusive-subbar-" + ids[i], bars.Select((bar, index) => Find(bar)?.activeInHierarchy == (index == i)).All(v => v));
             }

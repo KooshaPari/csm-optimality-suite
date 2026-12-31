@@ -195,7 +195,7 @@ namespace Csm.LivingBlocks.Mod
                 if (_nativePlacemakerSubBar != null) return;
                 Action<string> log = msg => Log(msg);
                 if (!NativeBottomBarKit.InstallBottomBarButton(
-                        PlacemakerToolId, icon, "District Placemaker", log))
+                        PlacemakerToolId, icon, "District Placemaker", log, slot: 2))
                 {
                     log("[PlacemakerNativeBar] native bottom-bar unavailable; settings window fallback stays active.");
                     return;

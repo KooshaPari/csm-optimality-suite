@@ -132,7 +132,7 @@ namespace Csm.LogisticsMobility.Mod
                 if (_nativeLogisticsSubBar != null) return;
                 Action<string> log = Log;
                 if (!NativeBottomBarKit.InstallBottomBarButton(
-                        LogisticsToolId, null!, "Logistics & Mobility", log))
+                        LogisticsToolId, null!, "Logistics & Mobility", log, slot: 0))
                 {
                     log("[LogisticsNativeBar] native bottom-bar unavailable; build-bar clones remain active.");
                     return;
