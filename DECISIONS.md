@@ -81,3 +81,9 @@ and the bottom-bar action that previously switched to Depot without selecting
 a service. The supplied log shows no DLC 2/3 warnings or NREs. Mono dynamic-DLL
 fallback chatter and the unowned Unity GraphicsBuffer disposal message are not
 attributed to these DLCs and are not grounds for speculative patches.
+
+## 2026-12-31: interactive isolated E2E launcher
+- Force D3D11 and use a temporary InteractiveToken scheduled task, with explicit Session 1 RunEx and child ownership verified by unique logFile.
+- Keep SW_SHOWMINNOACTIVE=7, primary-process guards, and protected-file manifests. No batchmode, screenshots, input, foreground, or cursor manipulation.
+- Live validation is blocked by Task Scheduler: queued tasks return 0x800710E0, and explicit Session 1 COM scheduling returns RPC unavailable 0x800706BA. Do not restart host services or weaken isolation to bypass this.
+- Release build: 0 warnings, 0 errors. Tests: 285 passed (261 + 3 + 21). Live HTTP/advisor/assertion checks remain unverified until scheduler recovery.

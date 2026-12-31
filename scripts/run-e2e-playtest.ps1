@@ -42,11 +42,50 @@ try {
     $env:CSM_AUTO_PLAYTEST_SAVE = 'Praxis_CivisTest'
     $env:CSM_AUTO_PLAYTEST_RESULTS = $result
     $env:CSM_CIVIC_PULSE_PORT = "$Port"
-    . (Join-Path $PSScriptRoot 'e2e-noactivate.ps1')
-    $args = '-screen-fullscreen 0 -screen-width 800 -screen-height 600 -popupwindow -logFile "' + $log + '"'
-    # Recheck immediately before launch, never reuse any existing game process.
-    if (Get-Process -Name 'Citystate Metropolis' -ErrorAction SilentlyContinue) { throw 'Primary appeared before launch' }
-    $child = [CsmNoActivateLauncher]::Launch($GameExe, $args)
+    $args = '-force-d3d11 -screen-fullscreen 0 -screen-width 800 -screen-height 600 -popupwindow -logFile "' + $log + '"'
+    $taskName = 'CsmE2E-' + [Guid]::NewGuid().ToString('N')
+    $launchScript = Join-Path $OutputDirectory 'interactive-launch.ps1'
+    $escape = { param($s) "'" + $s.Replace("'", "''") + "'" }
+    $lines = @(
+        ('Start-Transcript -Path ' + (& $escape (Join-Path $OutputDirectory 'interactive-launch.log')))
+        '$ErrorActionPreference = ''Stop'''
+        '$env:SteamAppId = ''2828020'''
+        '$env:CSM_AUTO_PLAYTEST_SAVE = ''Praxis_CivisTest'''
+        ('$env:CSM_AUTO_PLAYTEST_RESULTS = ' + (& $escape $result))
+        ('$env:CSM_CIVIC_PULSE_PORT = ' + (& $escape "$Port"))
+        ('. ' + (& $escape (Join-Path $PSScriptRoot 'e2e-noactivate.ps1')))
+        'if ([Diagnostics.Process]::GetCurrentProcess().SessionId -ne 1) { throw ''Interactive Session 1 required'' }'
+        'if (Get-Process -Name ''Citystate Metropolis'' -ErrorAction SilentlyContinue) { throw ''Primary appeared before launch'' }'
+        ('[CsmNoActivateLauncher]::Launch(' + (& $escape $GameExe) + ', ' + (& $escape $args) + ')')
+    )
+    [IO.File]::WriteAllLines($launchScript, $lines, (New-Object Text.UTF8Encoding($true)))
+    $action = 'powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $launchScript + '"'
+    try {
+        & schtasks.exe /Create /TN $taskName /TR $action /SC ONCE /ST 23:59 /RU ([Security.Principal.WindowsIdentity]::GetCurrent().Name) /IT /F | Out-Null
+        if ($LASTEXITCODE -ne 0) { throw 'Interactive task creation failed' }
+        Set-ScheduledTask -TaskName $taskName -Settings (New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries) | Out-Null
+        # Explicit session avoids SSH Session 0. Legacy engine avoids queued USE tasks.
+        $scheduler = New-Object -ComObject Schedule.Service
+        $scheduler.Connect()
+        $folder = $scheduler.GetFolder('\')
+        $definition = $folder.GetTask($taskName).Definition
+        $definition.Settings.UseUnifiedSchedulingEngine = $false
+        $folder.RegisterTaskDefinition($taskName, $definition, 6, $null, $null, 3, $null) | Out-Null
+        $folder.GetTask($taskName).RunEx($null, 4, 1, $null) | Out-Null
+
+        $launchDeadline = [DateTime]::UtcNow.AddSeconds(30)
+        do {
+            $matches = @(Get-CimInstance Win32_Process -Filter "Name='Citystate Metropolis.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains($log) })
+            if ($matches.Count -eq 1) { $child = [int]$matches[0].ProcessId; break }
+            Start-Sleep -Milliseconds 200
+        } while ([DateTime]::UtcNow -lt $launchDeadline)
+        if ($null -eq $child) { throw 'Interactive child not found by unique logFile' }
+        $report.childSessionId = $matches[0].SessionId
+        if ($matches[0].SessionId -ne 1) { throw 'Child is not in interactive Session 1' }
+    } finally {
+        Get-ScheduledTaskInfo -TaskName $taskName -ErrorAction SilentlyContinue | Select-Object TaskName,LastRunTime,LastTaskResult | ConvertTo-Json | Set-Content (Join-Path $OutputDirectory 'task-results.json')
+        & schtasks.exe /Delete /TN $taskName /F | Out-Null
+    }
     $report.childPid = $child
     $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
     while (!(Test-Path -LiteralPath $result)) {
