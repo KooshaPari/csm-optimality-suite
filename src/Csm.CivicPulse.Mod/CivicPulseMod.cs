@@ -110,6 +110,13 @@ namespace Csm.CivicPulse.Mod
             Instance = this;
             Settings = SGModSettings.Load<CivicPulseSettings>(this) ?? new CivicPulseSettings();
             Settings.Port = Math.Clamp(Settings.Port, 1024, 65535);
+            string? portOverride = Environment.GetEnvironmentVariable("CSM_CIVIC_PULSE_PORT");
+            if (portOverride != null)
+            {
+                if (!int.TryParse(portOverride, out int port) || port < 1024 || port > 65535)
+                    throw new InvalidOperationException("CSM_CIVIC_PULSE_PORT must be 1024..65535");
+                Settings.Port = port;
+            }
             Settings.RefreshIntervalSeconds = Mathf.Clamp(Settings.RefreshIntervalSeconds, 0.5f, 30f);
 
             Playset = PlaysetDetector.Detect();

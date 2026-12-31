@@ -95,6 +95,14 @@ namespace Csm.StatecraftPulse.Mod
             Instance = this;
             Settings = SGModSettings.Load<StatecraftPulseSettings>(this) ?? new StatecraftPulseSettings();
             Settings.BridgePort = Math.Clamp(Settings.BridgePort, 1024, 65535);
+            string? portOverride = Environment.GetEnvironmentVariable("CSM_CIVIC_PULSE_PORT");
+            if (portOverride != null)
+            {
+                if (!int.TryParse(portOverride, out int port) || port < 1024 || port > 65535)
+                    throw new InvalidOperationException("CSM_CIVIC_PULSE_PORT must be 1024..65535");
+                Settings.BridgePort = port;
+            }
+            AutomatedPlaytest.Install();
             SafeHarmony = new SafeHarmony(this);
 
             StatecraftNativeInspectorPatches.RegisterAll(this, SafeHarmony);
@@ -124,6 +132,7 @@ namespace Csm.StatecraftPulse.Mod
 
         public override void OnSceneReady()
         {
+            AutomatedPlaytest.SceneReady();
             ulong seed = ComputeInitialSeed();
             Engine = new StatecraftEngine(seed);
             WorldEngine = new DynamicWorldEngine(seed, disastersEnabled: false);
@@ -221,6 +230,7 @@ namespace Csm.StatecraftPulse.Mod
 
         public override void OnCityReady(bool loadedFromSave)
         {
+            AutomatedPlaytest.CityReady();
             MapInfo = MapBoundsResolver.ReadLive();
             ScanExistingCivicLots();
             EvaluateMonthAndTelemetry(isMonthTick: false);
